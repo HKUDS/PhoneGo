@@ -105,7 +105,7 @@ def _first_tappable(xml: str):
             if value and value.group(1).strip():
                 label = value.group(1).strip()
                 break
-        nodes.append((label, box, 'clickable="true"' in tag))
+        nodes.append((label, box, re.search(r'\sclickable="true"', tag) is not None))
 
     labels = [(label, box) for label, box, clickable in nodes if label and not clickable]
     for label, (x1, y1, x2, y2), clickable in nodes:
