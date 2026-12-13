@@ -369,6 +369,9 @@ public class MainActivity extends Activity {
             Button fix = new Button(this);
             fix.setText(actionLabel);
             fix.setAllCaps(false);
+            // The button has to do something: the first version drew it and
+            // never attached a listener, so "重新配对" was a decoration.
+            fix.setOnClickListener(v -> action.run());
             LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             btnParams.topMargin = dp(6);
