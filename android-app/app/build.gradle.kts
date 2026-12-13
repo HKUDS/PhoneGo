@@ -80,6 +80,10 @@ chaquopy {
         buildPython(localPython ?: System.getenv("BUILD_PYTHON") ?: "python3")
         pip {
             install("requests")
+            // urllib3 stays on whatever Chaquopy's index offers (2.2.3 as of
+            // 2026-12): 2.8.0 -- the fix version in the #15 review -- is not in
+            // that index, and pinning it fails the build. See the reply on #15.
+
             install("PyYAML")
             install("spake2")        // IRTF SPAKE2 (pure Python) for ADB pairing
             install("cryptography")  // AES-GCM / TLS primitives

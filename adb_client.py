@@ -1,8 +1,57 @@
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import time
 from flask import Flask, request, jsonify
+
+#: Everything the helper needs to reach adb, and nothing else. A command is
+#: split into argv and run without a shell: the old version checked
+#: ``startswith("adb")`` and then handed the rest of the string to
+#: ``shell=True``, so ``adb shell; rm -rf /`` passed the check and the part
+#: after the semicolon ran (reported as an unauthenticated RCE in #15).
+ADB_BIN = "/root/.android/platform-tools/adb"
+_SHELL_META = set(";|&$`<>\n\r(){}[]*?~!#")
+
+#: Optional shared secret. When set (the harness passes a random one into the
+#: container), every route requires it in ``X-ADB-Token``. Externally the port
+#: is published to 127.0.0.1 only -- see evaluation/docker_utils.py.
+HELPER_TOKEN_ENV = "ADB_HELPER_TOKEN"
+
+
+class UnsafeCommand(ValueError):
+    """A command that would need a shell, or a name that would need quoting."""
+
+
+def validate_avd_name(avd_name) -> str:
+    """An AVD name goes into the emulator's argv; a leading '-' is an option."""
+    name = str(avd_name or "").strip()
+    if not name:
+        raise UnsafeCommand("empty AVD name")
+    if name.startswith("-"):
+        raise UnsafeCommand("AVD name may not start with '-'")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,63}", name):
+        raise UnsafeCommand("AVD name has characters the emulator would misread")
+    return name
+
+
+def split_adb_command(adb_command: str) -> list:
+    """Turn "adb -s X shell getprop y" into an argv list, or refuse it.
+
+    No shell means no quoting rules, so anything that only made sense to a shell
+    (``;``, pipes, substitution, redirection, globs) is refused outright rather
+    than silently passed to adb as a weird argument.
+    """
+    text = str(adb_command or "").strip()
+    if not text.startswith("adb"):
+        raise UnsafeCommand("command must start with 'adb'")
+    if any(ch in _SHELL_META for ch in text):
+        raise UnsafeCommand("shell metacharacters are not allowed in an adb command")
+    parts = shlex.split(text)
+    if not parts or parts[0] != "adb":
+        raise UnsafeCommand("command must start with the adb binary")
+    return [ADB_BIN, *parts[1:]]
 
 
 def list_all_devices():
@@ -31,6 +80,17 @@ def get_adb_device_name(avd_name=None):
 app = Flask(__name__)
 
 
+@app.before_request
+def _require_helper_token():
+    """Refuse callers that do not present the shared secret, when one is set."""
+    expected = os.environ.get(HELPER_TOKEN_ENV, "")
+    if not expected:
+        return None
+    if request.headers.get("X-ADB-Token", "") != expected:
+        return jsonify({"error": "unauthorised"}), 401
+    return None
+
+
 class Config:
     avd_log_dir = "/logs"  # 请根据实际路径进行修改
 
@@ -44,10 +104,14 @@ class EmulatorController:
     @classmethod
     def execute_adb(self, adb_command):
         print(f"Executing command: {adb_command}")
-        assert adb_command.startswith("adb"), "Command must start with 'adb'"
-        adb_command = "/root/.android/platform-tools/adb" + adb_command[3:]
-
-        result = subprocess.run(adb_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        argv = split_adb_command(adb_command)      # raises UnsafeCommand
+        try:
+            result = subprocess.run(argv, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True)
+        except FileNotFoundError:
+            # Same contract as before for a missing binary: "ERROR", not a 500.
+            print(f"adb is not at {ADB_BIN}")
+            return "ERROR"
         print(f"Return code: {result}")
         if result.returncode == 0:
             return result.stdout.strip()
@@ -56,6 +120,7 @@ class EmulatorController:
         return "ERROR"
 
     def start_emulator(self, avd_name):
+        avd_name = validate_avd_name(avd_name)
         print(f"Starting Android Emulator with AVD name: {avd_name}")
 
         if not os.path.exists(self.avd_log_dir):
@@ -132,7 +197,10 @@ def start():
     if not avd_name:
         return jsonify({"error": "No AVD name provided"}), 400
 
-    device = emulator_controller.start_emulator(avd_name)
+    try:
+        device = emulator_controller.start_emulator(avd_name)
+    except UnsafeCommand as exc:
+        return jsonify({"error": str(exc)}), 400
     return jsonify({"result": "Emulator started", "device": device})
 
 
@@ -153,9 +221,15 @@ def execute():
     if not adb_command:
         return jsonify({"error": "No command provided"}), 400
 
-    result = emulator_controller.execute_adb(adb_command)
+    try:
+        result = emulator_controller.execute_adb(adb_command)
+    except UnsafeCommand as exc:
+        return jsonify({"error": str(exc)}), 400
     return jsonify({"result": result})
 
 
 if __name__ == '__main__':
+    # 0.0.0.0 inside the container is what makes `docker run -p` work at all;
+    # the exposure is controlled on the host side, where the port is published
+    # to 127.0.0.1 only (evaluation/docker_utils.py).
     app.run(host='0.0.0.0', port=6060)

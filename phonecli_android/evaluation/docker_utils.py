@@ -1,8 +1,13 @@
 import json
+import secrets
 import subprocess
 import time
 
 import requests
+
+#: One shared secret per published port: the helper checks it, the harness sends
+#: it. Kept in memory because both sides live in this process's lifetime.
+_HELPER_TOKENS: dict = {}
 
 
 def run_docker_command(command):
@@ -12,11 +17,22 @@ def run_docker_command(command):
 
 
 def create_docker_container(docker_image_name, docker_port, docker_local_port):
-    command = f"docker run -itd --privileged  -p {docker_local_port}:{docker_port} {docker_image_name}"
+    # Publish to 127.0.0.1 only. `-p 6060:6060` listens on every interface of
+    # the host, and the helper inside (reported in issue #15) accepts an adb
+    # command string without authentication -- on a shared machine that is a
+    # shell on the host through the privileged container. The harness talks to
+    # localhost anyway, so the LAN has no reason to reach it.
+    token = secrets.token_hex(16)
+    command = (
+        f"docker run -itd --privileged "
+        f"-p 127.0.0.1:{docker_local_port}:{docker_port} "
+        f"-e ADB_HELPER_TOKEN={token} {docker_image_name}"
+    )
     returncode, stdout, stderr = run_docker_command(command)
     time.sleep(10)
     if returncode == 0:
         container_id = stdout.strip()
+        _HELPER_TOKENS[docker_local_port] = token
         # TODO: add to final docker
         command = f"docker cp adb_client.py {container_id}:/"
         returncode, stdout, stderr = run_docker_command(command)
@@ -84,10 +100,18 @@ def send_post_request(url, headers, data, max_attempts=10, retry_interval=3, tim
                 return {'error': f'Timeout occurred after {max_attempts} attempts'}
 
 
+def _headers(port):
+    headers = {'Content-Type': 'application/json'}
+    token = _HELPER_TOKENS.get(port, "")
+    if token:
+        headers['X-ADB-Token'] = token
+    return headers
+
+
 def start_avd(port, avd_name):
     print(f"Starting AVD: {avd_name}")
     url = f'http://localhost:{port}/start'
-    headers = {'Content-Type': 'application/json'}
+    headers = _headers(port)
     data = {'avd_name': avd_name}
     return send_post_request(url, headers, data)
 
@@ -95,13 +119,13 @@ def start_avd(port, avd_name):
 def execute_adb_command(port, command):
     # print(f"Executing ADB command: {command}")
     url = f'http://localhost:{port}/execute'
-    headers = {'Content-Type': 'application/json'}
+    headers = _headers(port)
     data = {'command': command}
     return send_post_request(url, headers, data)
 
 
 def stop_avd(port, avd_name):
     url = f'http://localhost:{port}/stop'
-    headers = {'Content-Type': 'application/json'}
+    headers = _headers(port)
     data = {'avd_name': avd_name}
     return send_post_request(url, headers, data)
