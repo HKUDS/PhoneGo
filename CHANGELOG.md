@@ -13,6 +13,55 @@ versions are the app's own — the CLI in this repository has its own history.
 
 ---
 
+## 0.4.7 — 2026-12-14
+
+`PhoneGo-0.4.7-arm64.apk` · SHA-256 `db1323a25a278e6634cfa9486b41ff217d1457709e0c6ca1dbafae1a28d1e891`
+
+**English**
+
+- **Fixed**: atomic writes no longer share one staging file. Two writers landing
+  on the same `<path>.tmp` could remove each other's source before `os.replace`,
+  and a failed write left the file behind. Every write now owns its temporary
+  file, closes it before replacing, and cleans up in `finally`. (contributed by
+  @asahikiko, #16)
+- **Fixed**: the screenshot wrapper stacked across tasks in device mode
+  (`keep_device=True`). Each task wrapped `device.screenshot` and never restored
+  it: the Nth task encoded every screenshot N times and resurrected pruned tasks
+  in `TASKS`, defeating the 30-task cap. `partial` tasks also release their frame
+  and trigger pruning now. (contributed by @hobostay, #10)
+- **Fixed**: a long-clickable container was treated as a tap target. The
+  `clickable="true"` check also matched `long-clickable="true"`, so marks and
+  macro replay could pick a parent that does nothing on tap. (contributed by
+  @asahikiko, #17)
+- **Fixed**: the 「重新配对」 button shown when wireless debugging lost its
+  pairing had no click listener — it was drawn and did nothing.
+- **Security** (#15): the evaluation helper (`adb_client.py`, not shipped in the
+  APK) no longer passes adb commands to a shell, publishes its port on loopback
+  only, requires a per-container token, and validates AVD names.
+- **Unchanged in the APK**: the urllib3 / cryptography versions are capped by
+  Chaquopy's package index (2.2.3 / 3.4.8); the review's suggested bumps are not
+  installable without changing the toolchain.
+
+**中文**
+
+- **修复**：原子写不再共用一个临时文件。两个写入者落在同一个 `<path>.tmp` 上，可能
+  在 `os.replace` 前把对方的源文件搬走；失败时还会残留临时文件。现在每次写入独占临时
+  文件、关闭后再替换、失败在 `finally` 里清理。（@asahikiko 贡献，#16）
+- **修复**：设备模式（`keep_device=True`）下截图包装跨任务堆叠。每个任务包一层
+  `device.screenshot` 且从不还原：第 N 个任务一次截图要 N 次编码，并把已清理的任务
+  复活回 `TASKS`，30 条上限形同虚设。另外 `partial` 状态现在也会释放帧并触发清理。
+  （@hobostay 贡献，#10）
+- **修复**：长按容器被当成可点目标。`clickable="true"` 的判断同时命中
+  `long-clickable="true"`，编号标记和宏回放可能选中一个点不动的父节点。
+  （@asahikiko 贡献，#17）
+- **修复**：无线调试配对失效时出现的「重新配对」按钮没有挂监听——画出来了但点了没反应。
+- **安全**（#15）：评测助手（`adb_client.py`，不随 APK 发布）不再把 adb 命令交给
+  shell，端口只发布到本机，要求每个容器一个令牌，并校验 AVD 名称。
+- **APK 内未变**：urllib3 / cryptography 的版本受限于 Chaquopy 的包索引
+  （2.2.3 / 3.4.8），报告建议的升级在不更换工具链的前提下装不上。
+
+---
+
 ## 0.4.6 — 2026-11-27
 
 `PhoneGo-0.4.6-arm64.apk` · SHA-256 `c65cbc5404ed3919faf1ec4739446f8138b3f3e217485731363e15204cbad6d1`
