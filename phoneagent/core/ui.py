@@ -53,7 +53,7 @@ def parse_nodes(xml: str) -> list[UiNode]:
                 label=label,
                 center=((x1 + x2) // 2, (y1 + y2) // 2),
                 bounds=(x1, y1, x2, y2),
-                clickable='clickable="true"' in tag,
+                clickable=re.search(r'\sclickable="true"', tag) is not None,
                 editable='editable="true"' in tag,
                 klass=(re.search(r'class="([^"]*)"', tag) or [None, ""])[1]
                 if re.search(r'class="([^"]*)"', tag) else "",

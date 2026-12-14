@@ -2930,7 +2930,7 @@ class PhoneAgent:
         seen: set = set()
         for match in _NODE_RE.finditer(xml):
             tag = match.group(0)
-            if 'clickable="true"' not in tag:
+            if re.search(r'\sclickable="true"', tag) is None:
                 continue
             owner = re.search(r'package="([^"]*)"', tag)
             if owner and owner.group(1) in self.CHROME_PACKAGES:
