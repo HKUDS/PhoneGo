@@ -30,6 +30,25 @@ Tell PhoneGo what you want. It opens and operates the right apps, gets the task 
 - **PhoneGo works in the background**, so your phone remains yours to use.
 - **Get the result** when the task is complete.
 
+## 📰 News
+
+- **2026-12-14** 🛠️ **PhoneGo 0.4.7 — steadier clicks, steadier saves** — Three fixes from the community and one from us: atomic writes no longer share a staging file, a long-clickable container is no longer treated as a tap target, the screenshot wrapper stops stacking across tasks, and the 「重新配对」 button now works. The evaluation helper's unauthenticated shell approach is removed. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.7)
+- **2026-11-27** 🧠 **PhoneGo 0.4.6 — the long task survives the phone** — Checkpoints written every round (resume with 「继续」), a workspace with `note()` / `notes()` carried into the next task, context compaction, plan milestones that skip finished subtasks, and an answer check that names anything it cannot back up. Captcha waits no longer die at four minutes, virtual-display scrolling works, and the `CalledFromWrongThreadException` crash is fixed. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.6)
+- **2026-11-22** 🤝 **PhoneGo 0.4.5 — a captcha is handed over** — The model can hand a slider or puzzle to you mid-task and continue the same task when you answer; apps that cannot start on the virtual display can be crawled on the phone itself. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.5)
+- **2026-11-21** 📱 **PhoneGo 0.4.4 — the phone stays yours** — A page that jumps to your screen is pulled back instead of taking over, the chat no longer hangs on "executing…", transcripts are written atomically, and the adb connection heals itself. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.4)
+
+<details>
+<summary>Earlier news</summary>
+
+- **2026-11-20** 🩺 **PhoneGo 0.4.3 — a silent agent is noticed and restarted** — The heartbeat watchdog restarts an agent that stopped answering, and the first message waits 100 seconds instead of 60. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.3)
+- **2026-11-19** 🎛️ **PhoneGo 0.4.2 — the chat stays, the settings get simpler** — A finished task no longer leaves an empty chat, the session list keeps every conversation, and model settings collapse to one provider row. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.2)
+- **2026-11-19** ♻️ **PhoneGo 0.4.1 — the app restarts its own agent** — A stalled agent restarts itself, the first message waits longer, and each APK ships with a `.sha256` file. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.1)
+- **2026-11-17** 🌐 **PhoneGo 0.4.0 — an English interface** — Every label goes through one translation table, and Settings → Language follows the phone's system language. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.0)
+- **2026-11-17** 🔀 **PhoneGo 0.3.0 — cross-app hand-over** — What one subtask reads is carried into the next, and the phone comes back when a task ends. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.3.0)
+- **2026-11-15** 📦 **PhoneGo 0.2.0 — Android app preview** — First public build: the agent runs inside the phone and drives target apps on a virtual display. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.2.0)
+
+</details>
+
 ## What Makes PhoneGo Different?
 
 ### ⚡ Reusable App Commands

@@ -30,6 +30,25 @@
 - **PhoneGo 在后台干活**，手机仍然是你自己的。
 - **任务完成时拿到结果**。
 
+## 📰 更新动态
+
+- **2026-12-14** 🛠️ **PhoneGo 0.4.7 — 点得更准，存得更稳** — 三处社区修复加一处我们自己的：原子写不再共用一个临时文件、长按容器不再被当成可点目标、截图包装不再跨任务堆叠、「重新配对」按钮现在真的能用。评测助手的未鉴权 shell 入口也已关闭。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.7)
+- **2026-11-27** 🧠 **PhoneGo 0.4.6 — 长任务能活下来** — 每轮写盘的检查点（回「继续」即可续做）、跨任务携带的工作区笔记（`note()` / `notes()`）、上下文压缩、跳过已完成子任务的计划里程碑，以及会如实标出无法核对项的结论自检。验证码等待不再在 4 分钟被杀、虚拟屏滚动修复、`CalledFromWrongThreadException` 崩溃修复。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.6)
+- **2026-11-22** 🤝 **PhoneGo 0.4.5 — 验证码交给你** — 模型可以在任务中途把滑块/拼图验证交给你，你回复后继续原任务；虚拟屏上起不来的 App 可以直接在手机上爬。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.5)
+- **2026-11-21** 📱 **PhoneGo 0.4.4 — 手机还是你的** — 跳到手机屏的页面会被搬回而不是占屏、聊天不再卡在「执行中…」、对话记录原子写入、adb 连接能自愈。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.4)
+
+<details>
+<summary>更早的动态</summary>
+
+- **2026-11-20** 🩺 **PhoneGo 0.4.3 — 不吭声的 agent 会被发现并重启** — 心跳看门狗会重启停止响应的 agent，首条消息等待从 60 秒延长到 100 秒。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.3)
+- **2026-11-19** 🎛️ **PhoneGo 0.4.2 — 对话留住，设置变简单** — 任务结束不再留下空白对话、会话列表不再丢会话、模型设置收成一行提供商。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.2)
+- **2026-11-19** ♻️ **PhoneGo 0.4.1 — App 会重启自己的 agent** — 卡住的 agent 会自己重启，首条消息等更久，每个 APK 附带 `.sha256` 校验文件。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.1)
+- **2026-11-17** 🌐 **PhoneGo 0.4.0 — 英文界面** — 所有文案走一张翻译表，设置 → 语言 默认跟随系统语言。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.0)
+- **2026-11-17** 🔀 **PhoneGo 0.3.0 — 跨 App 传递** — 子任务读到的内容会带进下一步，任务结束把手机还给你。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.3.0)
+- **2026-11-15** 📦 **PhoneGo 0.2.0 — Android App 预览版** — 第一个公开版本：agent 跑在手机里，在虚拟屏上操作目标 App。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.2.0)
+
+</details>
+
 ## PhoneGo 有什么不一样？
 
 ### ⚡ 可复用的 App 命令
