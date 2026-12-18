@@ -20,7 +20,7 @@ first — this page assumes the app is paired and has a model key.
 │  │ messages, step lines, answers  │  │ live ││
 │  │                                │  │frame ││
 │  └────────────────────────────────┘  └──────┘│
-│ [ Message PhoneGo…            ]  ⚡ Auto  ↑  │
+│ [ Message PhoneGo…      ]  ⚡ Auto  🎤 ↑  │
 └──────────────────────────────────────────────┘
 ```
 
@@ -31,6 +31,7 @@ first — this page assumes the app is paired and has a model key.
 | **messages** | your instruction, the agent's step lines, the answer |
 | **live frame** | what the agent's own screen shows right now — tap to enlarge, pinch to zoom, drag to pan |
 | **input** | type here; the arrow sends |
+| **microphone** | hold to talk; slide up to send, further up to cancel. Tap it for a hands-free take |
 | **⚡ Auto / 👁 Vision** | which mode the next task uses |
 
 During a task a status line appears above the input — *Working… 12 steps* — with
@@ -56,6 +57,8 @@ what it did earlier. Switching chats while a task runs is refused — cancel fir
 ## 3. Running a task
 
 Type an instruction and send. Things you will see:
+
+**Voice.** Hold the microphone next to the send arrow and speak; when you let go, the words go into the input for you to edit. While holding, slide up to send straight away, or slide further up to cancel; a take stops by itself after 60 seconds. Press the microphone once instead of holding for a hands-free take and press it again to finish. The phone's own speech recognition does the transcribing, so no API key is needed; if no speech service is selected, PhoneGo says so and offers a link. Saying just "stop" cancels a running task. Long-press **Settings → Voice input** to turn on *Send automatically when done* (off by default) or to open the speech settings.
 
 - **step lines** — one per action, in order. With a map they read like
   `Map replay: go to "Hotel_search" · 5 actions`; without one, one line per tap.
@@ -187,6 +190,7 @@ Hold the Settings chip for the system pages:
 | **Battery optimisation** | the system page to set PhoneGo to unrestricted, so the cleaner does not kill it in the background |
 | **Export backup** | writes a zip to *Download* with the pairing identity, the maps, the chats and the model settings. **The API key inside is plain text** — do not share the file |
 | **Import backup** | restores that zip and restarts the agent; use it after a reinstall or on a new phone |
+| **Voice input** | the speech recognition service in use, the *Send automatically when done* switch, and a shortcut to the system voice settings |
 | **Language** | Follow system · 中文 · English |
 
 ---

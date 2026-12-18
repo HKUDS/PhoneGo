@@ -18,6 +18,12 @@ no longer resolve.
 | [product-app.md](product-app.md) | What PhoneGo is: one APK, a chat interface, execution on a virtual display; how the package name, the project name and the three code trees relate |
 | [map-building.md](map-building.md) | The crawl pipeline: the real failure behind every change, the measured numbers, and the negative results |
 
+## Feature design notes
+
+| File | Contents |
+|---|---|
+| [voice-input-design.md](voice-input-design.md) | Voice input: hold-to-talk, the system recogniser, the three drop zones, and the gap to freefall's streaming voice |
+
 ## Showcase
 
 | File | Contents |
@@ -86,4 +92,5 @@ reports and the design reviews were written while deciding things. Their
 numbers and conclusions now live in the two documents above and in the code
 comments; the date-by-date detail does not help anyone reading the code, so it
 is not published with the repository. It can still be found in the commit
-history.
+history. The exception is the feature design note above: it documents something
+that is in the app now.

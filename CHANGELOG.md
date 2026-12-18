@@ -13,6 +13,65 @@ versions are the app's own — the CLI in this repository has its own history.
 
 ---
 
+## 0.5.0 — 2026-12-18
+
+`PhoneGo-0.5.0-arm64.apk` · SHA-256 `9aff0449d7542a8cf6c4ba0282edbbbc78607b6808413c7bc69df1f40f30370f`
+
+**English**
+
+- **Added**: hold-to-talk in the chat box. Hold the microphone beside the send
+  arrow and speak, then let go: the words go into the input, where you can edit
+  them before sending. While holding, slide up to send at once and slide further
+  up to cancel. A tap under half a second is ignored, and a take ends by itself
+  after 60 seconds. The phone's own speech recognition does the transcribing, so
+  no API key is needed.
+- **Added**: tap-to-talk for accessibility. A click starts a hands-free take and
+  a click again ends it (TalkBack's double tap arrives as a click).
+- **Added**: Settings (long-press 设置) → 语音输入 / Voice input: shows the speech
+  recognition service in use, turns on 「说完自动发送 / Send automatically when
+  done」 (off by default), and opens the system voice-input settings.
+- **Added**: stop words. Saying just 「停止」 or "stop" (whole utterance; repeats
+  and particles such as 「吧」 are tolerated) cancels the running task.
+- **Added**: the panel says "Getting ready…" until the service is listening,
+  turns green for the send zone and red for cancel, and ticks once when the zone
+  changes.
+- **Fixed**: the 60-second limit no longer discards a final transcript that had
+  already arrived while the button was still held.
+- **Fixed**: a phone with no speech recognition service selected now gets that
+  explanation and a settings link instead of only "unavailable". A speech service
+  that lacks its own microphone permission gets its own message and its app page.
+- **Fixed**: speech services that reject the language tag are retried once
+  without it; the app waits 2.5 s for the final before falling back to the last
+  partial.
+- **Fixed**: Chinese text from voice is appended without a stray space.
+- **Note**: audio is handled by the phone's speech service (which may use the
+  network). PhoneGo itself stores no recording and sends no audio anywhere else.
+
+**中文**
+
+- **新增**：聊天框里的「按住说话」。按住发送键旁的麦克风说话，松手后文字填进
+  输入框，可以先改再发；按住时上滑直接发送、再上滑取消。不到 0.5 秒的轻点
+  算误触；一次最长 60 秒。识别由手机自带的语音服务完成，不需要 API key。
+- **新增**：无障碍的点按说话——点一下麦克风开始免手说话，再点一下结束
+  （读屏的双击就是一次点击）。
+- **新增**：长按设置 → 语音输入：显示当前用的语音识别服务、可打开
+  「说完自动发送」（默认关），并可跳到系统的语音输入设置。
+- **新增**：停止词——整句说「停止」/ "stop"（重复和「吧」之类的语气词也算）
+  会取消正在跑的任务。
+- **新增**：识别服务就绪前显示「准备中…」；松手落在发送区变绿、取消区变红，
+  跨区时轻震一下。
+- **修复**：60 秒上限不再丢掉「手还按着、识别已提前给出」的 final。
+- **修复**：手机里没有选择语音识别服务时，会说明原因并给出设置入口，
+  而不是只说一句「不可用」；系统语音服务自己缺麦克风权限时，会给出对应的
+  说明并跳到那个应用的信息页。
+- **修复**：拒绝语言标签的语音服务会自动去掉语言重试一次；final 等待从 1.5
+  秒延长到 2.5 秒，超时才退回最后一段 partial。
+- **修复**：语音转出的中文接在已有文字后面时不再多插一个空格。
+- **说明**：语音由手机自带的语音服务处理（可能联网）；PhoneGo 自己不保存录音，
+  也不把音频发到别处。
+
+---
+
 ## 0.4.7 — 2026-12-14
 
 `PhoneGo-0.4.7-arm64.apk` · SHA-256 `db1323a25a278e6634cfa9486b41ff217d1457709e0c6ca1dbafae1a28d1e891`
