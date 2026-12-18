@@ -13,9 +13,9 @@ versions are the app's own — the CLI in this repository has its own history.
 
 ---
 
-## 0.5.0 — 2026-12-18
+## 0.4.8 — 2026-12-18
 
-`PhoneGo-0.5.0-arm64.apk` · SHA-256 `9aff0449d7542a8cf6c4ba0282edbbbc78607b6808413c7bc69df1f40f30370f`
+`PhoneGo-0.4.8-arm64.apk` · SHA-256 `4e11c9a12046416d3245a4f5888f1c92f6d9161c8e4ecb90a2eac92be5a95d5b`
 
 **English**
 

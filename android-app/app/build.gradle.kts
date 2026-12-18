@@ -22,7 +22,7 @@ defaultConfig {
         minSdk = 34
         targetSdk = 34
         versionCode = 12
-        versionName = "0.5.0"
+        versionName = "0.4.8"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
