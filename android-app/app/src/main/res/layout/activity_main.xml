@@ -265,9 +265,43 @@
             android:text="@string/cancel"
             android:textColor="@color/err"
             android:textSize="13sp"
-            android:clickable="true"
-            android:focusable="true"
-            android:background="?android:attr/selectableItemBackgroundBorderless" />
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
+    </LinearLayout>
+
+    <!-- Hold-to-talk. Shown only while a recording is being made, so it costs
+         no space on the welcome screen; the partial transcript is what the
+         recognizer has heard so far. -->
+    <LinearLayout
+        android:id="@+id/voicePanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="6dp"
+        android:background="@drawable/bg_card"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/voiceHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/voice_hint_idle"
+            android:textColor="@color/ink_soft"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/voiceText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:maxLines="3"
+            android:ellipsize="end"
+            android:textColor="@color/ink"
+            android:textSize="15sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -313,6 +347,18 @@
             android:text="@string/mode_auto"
             android:textColor="@color/ink"
             android:textSize="12sp"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <ImageView
+            android:id="@+id/mic"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:contentDescription="@string/voice_hold"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_mic"
             android:clickable="true"
             android:focusable="true" />
 

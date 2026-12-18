@@ -21,8 +21,8 @@ defaultConfig {
         applicationId = "com.phoneagent.app"
         minSdk = 34
         targetSdk = 34
-        versionCode = 11
-        versionName = "0.4.7"
+        versionCode = 12
+        versionName = "0.5.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -92,6 +92,9 @@ chaquopy {
 }
 
 dependencies {
+    // Java unit tests for the hold-to-talk state machine and stop words. They
+    // need no device: TalkState only takes timestamps and callbacks.
+    testImplementation("junit:junit:4.13.2")
     // Document-start JavaScript: the only reliable moment to wrap fetch/XHR,
     // before the page's own scripts run. onPageStarted is too late for a page
     // that fetches during parse (measured on Baidu search results).

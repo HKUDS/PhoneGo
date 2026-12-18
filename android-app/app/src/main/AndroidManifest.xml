@@ -9,6 +9,9 @@
          Android 14 refuses startForeground() for an app that targets 34. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Hold-to-talk: the microphone is open only while the button is held.
+         The phone's own speech service does the transcription. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Needed on MIUI/HyperOS: without an exemption the system freezes the
          agent's process and the task dies mid-run (measured on the K90). Play
          policy would object; this app is installed from an APK. -->
@@ -29,6 +32,11 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Android 11+ hides speech services unless asked for: without this
+             SpeechRecognizer reports no recognition available. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
     <!-- The floating capsule: a picture of the agent's screen over other apps.

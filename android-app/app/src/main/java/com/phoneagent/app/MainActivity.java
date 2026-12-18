@@ -15,7 +15,9 @@ import android.graphics.BitmapFactory;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Base64;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -33,6 +35,12 @@ import java.net.URL;
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
+import com.phoneagent.app.voice.StopWords;
+import com.phoneagent.app.voice.SystemTalkSession;
+import com.phoneagent.app.voice.TalkSession;
+import com.phoneagent.app.voice.TalkState;
+import com.phoneagent.app.voice.VoicePermissions;
+import com.phoneagent.app.voice.VoiceServices;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -89,6 +97,17 @@ public class MainActivity extends Activity {
     private View statusRow;
     private TextView statusText;
     private android.view.View sendButton;
+    // Hold-to-talk: the state machine, the recognizer session behind it, and
+    // the panel above the input that shows what has been heard so far.
+    private TalkState talk;
+    private TalkSession voiceSession;
+    private android.view.View voicePanel;
+    private android.widget.TextView voiceHint;
+    private android.widget.TextView voiceText;
+    private android.view.View micButton;
+    private TalkState.Zone voiceLastZone;
+    private static final int REQ_RECORD_AUDIO = 91;
+    private boolean askedRecordAudio;
     // which task the cancel button should stop, and how much of its step list
     // has already been shown
     private String currentTaskId = "";
@@ -304,40 +323,458 @@ public class MainActivity extends Activity {
             append(Tr.t("你"), preset);
             startTask(preset.trim());
         }
-        send.setOnClickListener(v -> {
-            String text = input.getText().toString().trim();
-            if (text.isEmpty()) {
-                return;
-            }
-            input.setText("");
-            // The keyboard stayed up after sending and covered half of the
-            // mirror and the answer: measured on a 1280x2772 screen, the task
-            // ran with 40% of the window hidden behind the IME.
-            hideKeyboard();
-            if (!awaitingTaskId.isEmpty()) {
-                // the agent is waiting on a question, so this is the answer
-                String id = awaitingTaskId;
-                awaitingTaskId = "";
-                append(Tr.t("你"), text);
-                answerTask(id, text);
-                return;
-            }
-            // 「继续」 alone means "pick up where the interrupted run stopped".
-            // The server decides whether there is anything to resume; a plain
-            // "continue" with no saved run is just a task it cannot do, and the
-            // note below says so instead of running it.
-            String trimmed = text.trim();
-            if ((trimmed.equals("继续") || trimmed.equalsIgnoreCase("continue"))
-                    && !lastRunTask.isEmpty()) {
-                resumeWanted = true;
-                text = lastRunTask;
-                // One shot: after this the checkpoint is either consumed or
-                // gone, and a second 「继续」 must not silently re-run an old
-                // task the user finished an hour ago.
-                lastRunTask = "";
-            }
+        send.setOnClickListener(v -> submitInput());
+        setupVoiceInput();
+    }
+
+    /**
+     * Sends whatever is in the input box. The send button and a voice
+     * "release to send" both come through here so they cannot drift apart.
+     */
+    private void submitInput() {
+        String text = input.getText().toString().trim();
+        if (text.isEmpty()) {
+            return;
+        }
+        input.setText("");
+        // The keyboard stayed up after sending and covered half of the
+        // mirror and the answer: measured on a 1280x2772 screen, the task
+        // ran with 40% of the window hidden behind the IME.
+        hideKeyboard();
+        if (!awaitingTaskId.isEmpty()) {
+            // the agent is waiting on a question, so this is the answer
+            String id = awaitingTaskId;
+            awaitingTaskId = "";
             append(Tr.t("你"), text);
-            startTask(text);
+            answerTask(id, text);
+            return;
+        }
+        // 「继续」 alone means "pick up where the interrupted run stopped".
+        // The server decides whether there is anything to resume; a plain
+        // "continue" with no saved run is just a task it cannot do, and the
+        // note below says so instead of running it.
+        String trimmed = text.trim();
+        if ((trimmed.equals("继续") || trimmed.equalsIgnoreCase("continue"))
+                && !lastRunTask.isEmpty()) {
+            resumeWanted = true;
+            text = lastRunTask;
+            // One shot: after this the checkpoint is either consumed or
+            // gone, and a second 「继续」 must not silently re-run an old
+            // task the user finished an hour ago.
+            lastRunTask = "";
+        }
+        append(Tr.t("你"), text);
+        startTask(text);
+    }
+
+    // ---------------------------------------------------------------- voice
+
+    /** Wires the microphone button and the listening panel. */
+    private void setupVoiceInput() {
+        voicePanel = findViewById(R.id.voicePanel);
+        voiceHint = findViewById(R.id.voiceHint);
+        voiceText = findViewById(R.id.voiceText);
+        micButton = findViewById(R.id.mic);
+        if (micButton != null) {
+            micButton.setContentDescription(Tr.t("语音输入"));
+            micButton.setOnTouchListener(new VoiceTouch());
+            // A click does nothing for a finger (the touch listener consumes it).
+            // It is what TalkBack sends, and it turns the microphone into a
+            // tap-to-start / tap-to-stop button for people who cannot hold.
+            micButton.setOnClickListener(new VoiceClick());
+        }
+        // 250 ms before listening (a brush past the button is not a request),
+        // 500 ms minimum, 60 s maximum, 2.5 s for the final transcript (the
+        // phone's service can be a network round trip), 56 dp to send and
+        // 128 dp to cancel.
+        talk = new TalkState(new TalkCallbacks(), 250, 500, 60_000, 2_500,
+                dp(56), dp(128));
+        talk.setAutoSend(getSharedPreferences("agent", MODE_PRIVATE)
+                .getBoolean("voice_auto_send", false));
+    }
+
+    /** Drives the hold-to-talk timers; reposts itself until the take is over. */
+    private final Runnable talkTick = new Runnable() {
+        @Override
+        public void run() {
+            if (talk == null) {
+                return;
+            }
+            talk.tick(SystemClock.uptimeMillis());
+            if (talk.phase() != TalkState.Phase.IDLE) {
+                handler.postDelayed(this, 30);
+            }
+        }
+    };
+
+    /** Press, slide and release on the microphone button. */
+    private final class VoiceTouch implements View.OnTouchListener {
+        private float downY;
+        private boolean holding;
+
+        @Override
+        public boolean onTouch(View v, MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (!voiceAllowed()) {
+                        return true;
+                    }
+                    downY = event.getRawY();
+                    holding = true;
+                    talk.press(SystemClock.uptimeMillis());
+                    handler.removeCallbacks(talkTick);
+                    handler.postDelayed(talkTick, 30);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (holding) {
+                        talk.move((int) (downY - event.getRawY()));
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (holding) {
+                        holding = false;
+                        talk.release(SystemClock.uptimeMillis());
+                    }
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    if (holding) {
+                        holding = false;
+                        talk.abort();
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        }
+    }
+
+    /**
+     * Accessibility (TalkBack's double tap arrives as a click): the first
+     * click starts a hands-free take, the next one ends it. A normal finger
+     * never gets here because {@link VoiceTouch} consumes the touch events.
+     */
+    private final class VoiceClick implements View.OnClickListener {
+        @Override
+        public void onClick(View v) {
+            if (talk == null) {
+                return;
+            }
+            if (talk.phase() == TalkState.Phase.IDLE) {
+                if (!voiceAllowed()) {
+                    return;
+                }
+                talk.handsFreePress(SystemClock.uptimeMillis());
+                handler.removeCallbacks(talkTick);
+                handler.postDelayed(talkTick, 30);
+            } else {
+                talk.release(SystemClock.uptimeMillis());
+            }
+        }
+    }
+
+    /** True when a take may start; otherwise asks for the microphone. */
+    private boolean voiceAllowed() {
+        if (VoicePermissions.granted(this)) {
+            if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+                showVoiceUnavailable();
+                return false;
+            }
+            return true;
+        }
+        if (!askedRecordAudio || shouldShowRequestPermissionRationale(VoicePermissions.RECORD)) {
+            askedRecordAudio = true;
+            requestPermissions(new String[]{VoicePermissions.RECORD}, REQ_RECORD_AUDIO);
+        } else {
+            noteWithAction(Tr.t("需要麦克风权限才能语音输入。"), Tr.t("去设置"),
+                    this::openAppSettings);
+        }
+        return false;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_RECORD_AUDIO) {
+            return;
+        }
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (granted) {
+            append("PhoneGo", Tr.t("已允许麦克风：按住麦克风即可说话"));
+        } else {
+            noteWithAction(Tr.t("需要麦克风权限才能语音输入。"),
+                    shouldShowRequestPermissionRationale(VoicePermissions.RECORD)
+                            ? Tr.t("重试") : Tr.t("去设置"),
+                    this::askForVoiceAgain);
+        }
+    }
+
+    private void askForVoiceAgain() {
+        if (VoicePermissions.granted(this)) {
+            return;
+        }
+        if (shouldShowRequestPermissionRationale(VoicePermissions.RECORD)) {
+            requestPermissions(new String[]{VoicePermissions.RECORD}, REQ_RECORD_AUDIO);
+        } else {
+            openAppSettings();
+        }
+    }
+
+    private void openAppSettings() {
+        try {
+            VoicePermissions.openAppSettings(this);
+        } catch (Exception e) {
+            append("PhoneGo", Tr.t("打不开系统设置：") + e);
+        }
+    }
+
+    /** Why voice is unavailable: the service is not chosen, or nothing answers. */
+    private void showVoiceUnavailable() {
+        if (VoiceServices.missing(this)) {
+            showVoiceServiceMissing();
+        } else {
+            append("PhoneGo", Tr.t("系统语音识别不可用"));
+        }
+    }
+
+    private void showVoiceServiceMissing() {
+        noteWithAction(Tr.t("手机还没有选择语音识别服务。") + "\n"
+                        + Tr.t("请在系统设置里选择语音识别服务。"),
+                Tr.t("去设置"), this::openVoiceInputSettings);
+    }
+
+    private void openVoiceInputSettings() {
+        try {
+            VoiceServices.openInputSettings(this);
+        } catch (Exception e) {
+            // ROMs that do not have that page: fall back to the main settings.
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));
+            } catch (Exception again) {
+                append("PhoneGo", Tr.t("打不开系统设置：") + again);
+            }
+        }
+    }
+
+    private void openServiceSettings(String pkg) {
+        try {
+            if (!pkg.isEmpty()) {
+                VoiceServices.openAppDetails(this, pkg);
+            } else {
+                VoiceServices.openInputSettings(this);
+            }
+        } catch (Exception e) {
+            append("PhoneGo", Tr.t("打不开系统设置：") + e);
+        }
+    }
+
+    /** The state machine's side: start and stop the recognizer, show the panel. */
+    private final class TalkCallbacks implements TalkState.Callbacks {
+        @Override
+        public void onChange() {
+            renderVoice();
+        }
+
+        @Override
+        public void onStartListening() {
+            if (voiceSession != null) {
+                voiceSession.cancel();
+                voiceSession = null;
+            }
+            final SystemTalkSession session = new SystemTalkSession(MainActivity.this);
+            session.setListener(new TalkSession.Listener() {
+                @Override
+                public void onReady() {
+                    if (talk != null && voiceSession == session) {
+                        talk.ready();
+                    }
+                }
+
+                @Override
+                public void onPartial(String text) {
+                    if (talk != null && voiceSession == session) {
+                        talk.partial(text);
+                    }
+                }
+
+                @Override
+                public void onFinal(String text) {
+                    if (talk != null && voiceSession == session) {
+                        talk.finalText(text);
+                    }
+                }
+
+                @Override
+                public void onError(String reason) {
+                    if (talk != null && voiceSession == session) {
+                        talk.error(reason);
+                    }
+                }
+            });
+            voiceSession = session;
+            session.start();
+        }
+
+        @Override
+        public void onStopListening() {
+            if (voiceSession != null) {
+                voiceSession.stop();
+            }
+        }
+
+        @Override
+        public void onCancelListening() {
+            if (voiceSession != null) {
+                voiceSession.cancel();
+                voiceSession = null;
+            }
+        }
+
+        @Override
+        public void onDone(String text, TalkState.Zone zone) {
+            voiceSession = null;
+            finishVoice(text, zone);
+        }
+
+        @Override
+        public void onProblem(String reason) {
+            voiceSession = null;
+            voiceProblem(reason);
+        }
+    }
+
+    /** The panel above the input: the gesture hint and the live text. */
+    private void renderVoice() {
+        onUi(() -> {
+            if (voicePanel == null || talk == null) {
+                return;
+            }
+            TalkState.Phase phase = talk.phase();
+            if (phase == TalkState.Phase.IDLE || phase == TalkState.Phase.PRIMING) {
+                voicePanel.setVisibility(View.GONE);
+                voiceLastZone = null;
+                return;
+            }
+            voicePanel.setVisibility(View.VISIBLE);
+            TalkState.Zone zone = talk.zone();
+            // A tick of haptics when the finger crosses into another zone:
+            // the panel is under the finger, so the hand has to learn the
+            // boundaries without looking.
+            if (phase == TalkState.Phase.LISTENING && zone != voiceLastZone) {
+                if (voiceLastZone != null && micButton != null) {
+                    micButton.performHapticFeedback(
+                            android.view.HapticFeedbackConstants.CLOCK_TICK);
+                }
+                voiceLastZone = zone;
+            }
+            if (phase == TalkState.Phase.STOPPING) {
+                voiceHint.setText(Tr.t("转文字…"));
+                voiceHint.setTextColor(getColor(R.color.ink_soft));
+            } else if (zone == TalkState.Zone.CANCEL) {
+                voiceHint.setText(Tr.t("松手取消"));
+                voiceHint.setTextColor(getColor(R.color.err));
+            } else if (zone == TalkState.Zone.SEND) {
+                voiceHint.setText(Tr.t("松手发送"));
+                voiceHint.setTextColor(getColor(R.color.ok));
+            } else if (!talk.isReady()) {
+                voiceHint.setText(Tr.t("准备中…"));
+                voiceHint.setTextColor(getColor(R.color.ink_soft));
+            } else if (talk.isHandsFree()) {
+                voiceHint.setText(Tr.t("正在听… 再点一下结束"));
+                voiceHint.setTextColor(getColor(R.color.ink_soft));
+            } else if (talk.autoSend()) {
+                voiceHint.setText(Tr.t("正在听…（说完发送）"));
+                voiceHint.setTextColor(getColor(R.color.ink_soft));
+            } else {
+                voiceHint.setText(Tr.t("正在听… 上滑发送，再上滑取消"));
+                voiceHint.setTextColor(getColor(R.color.ink_soft));
+            }
+            String partial = talk.partial();
+            voiceText.setText(partial == null ? "" : partial);
+        });
+    }
+
+    /** The finished take: fill the input, send it, or cancel the running task. */
+    private void finishVoice(String text, TalkState.Zone zone) {
+        onUi(() -> {
+            if (text == null) {
+                renderVoice();
+                return;
+            }
+            String said = text.trim();
+            if (StopWords.isStop(said)) {
+                if (!currentTaskId.isEmpty()) {
+                    append("PhoneGo", Tr.t("已取消任务"));
+                    cancelTask();
+                } else {
+                    append("PhoneGo", Tr.t("现在没有在跑的任务"));
+                }
+                renderVoice();
+                return;
+            }
+            String existing = input.getText().toString();
+            String combined;
+            if (existing.isEmpty()) {
+                combined = said;
+            } else if (Character.isWhitespace(existing.charAt(existing.length() - 1))) {
+                combined = existing + said;
+            } else {
+                // A space only between Latin text; "打开设置" + "看看电池" should
+                // read as one Chinese sentence, not with a gap in the middle.
+                char before = existing.charAt(existing.length() - 1);
+                char first = said.charAt(0);
+                combined = existing + (before < 128 && first < 128 ? " " : "") + said;
+            }
+            input.setText(combined);
+            if (zone == TalkState.Zone.SEND) {
+                submitInput();
+            } else {
+                input.setSelection(combined.length());
+            }
+            renderVoice();
+        });
+    }
+
+    private void voiceProblem(String reason) {
+        onUi(() -> {
+            if ("permission".equals(reason)) {
+                if (!VoicePermissions.granted(this)) {
+                    noteWithAction(Tr.t("需要麦克风权限才能语音输入。"), Tr.t("去设置"),
+                            this::openAppSettings);
+                } else {
+                    // Our own permission is granted, so the refusal came from
+                    // the speech service itself (measured with the Xiaomi
+                    // engine, which has a microphone permission of its own).
+                    // Saying "PhoneGo needs the microphone" would send the
+                    // reader to the wrong switch.
+                    String pkg = VoiceServices.packageOf(this);
+                    noteWithAction(Tr.t("系统语音服务没有麦克风权限，请到系统设置里给它授权。"),
+                            Tr.t("去设置"), () -> openServiceSettings(pkg));
+                }
+                renderVoice();
+                return;
+            }
+            if ("unavailable".equals(reason) && VoiceServices.missing(this)) {
+                showVoiceServiceMissing();
+                renderVoice();
+                return;
+            }
+            String message;
+            if ("no_response".equals(reason)) {
+                message = Tr.t("语音识别没有响应，请重试");
+            } else if ("no_match".equals(reason)) {
+                message = Tr.t("没听清");
+            } else if ("network".equals(reason)) {
+                message = Tr.t("系统语音服务连不上");
+            } else if ("busy".equals(reason)) {
+                message = Tr.t("识别服务忙，请稍后再试");
+            } else if ("language".equals(reason)) {
+                message = Tr.t("语音识别语言不支持");
+            } else {
+                message = Tr.t("系统语音识别不可用");
+            }
+            append("PhoneGo", message);
+            renderVoice();
         });
     }
 
@@ -2409,6 +2846,7 @@ public class MainActivity extends Activity {
                 .setItems(new String[]{
                         Tr.t("无障碍服务"), Tr.t("电池优化（后台运行）"),
                         Tr.t("导出备份（含 API Key）"), Tr.t("导入备份"),
+                        Tr.t("语音输入"),
                         Tr.t("语言 / Language")}, (d, which) -> {
                     if (which == 0) {
                         startActivity(new Intent(
@@ -2419,10 +2857,58 @@ public class MainActivity extends Activity {
                         exportBackup();
                     } else if (which == 3) {
                         pickBackup();
+                    } else if (which == 4) {
+                        showVoiceSettings();
                     } else {
                         chooseLanguage();
                     }
                 })
+                .show();
+    }
+
+    /** Voice settings: which service the phone uses, and send-when-done. */
+    private void showVoiceSettings() {
+        boolean auto = getSharedPreferences("agent", MODE_PRIVATE)
+                .getBoolean("voice_auto_send", false);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), 0);
+
+        String selected = VoiceServices.selected(this);
+        TextView service = new TextView(this);
+        service.setText(Tr.t("语音识别服务") + "："
+                + (selected.isEmpty() ? Tr.t("未选择") : selected));
+        service.setTextSize(13f);
+        service.setTextColor(getColor(R.color.ink_soft));
+        service.setPadding(0, 0, 0, dp(8));
+        service.setOnClickListener(v -> openVoiceInputSettings());
+        box.addView(service);
+
+        CheckBox autoSend = new CheckBox(this);
+        autoSend.setText(Tr.t("说完自动发送"));
+        autoSend.setChecked(auto);
+        box.addView(autoSend);
+
+        TextView note = new TextView(this);
+        note.setText(Tr.t("打开后，说完（或松手）就直接发送；上滑仍然是取消。"));
+        note.setTextSize(12f);
+        note.setTextColor(getColor(R.color.ink_soft));
+        box.addView(note);
+
+        new AlertDialog.Builder(this)
+                .setTitle(Tr.t("语音输入"))
+                .setView(box)
+                .setPositiveButton(Tr.t("保存"), (d, w) -> {
+                    boolean on = autoSend.isChecked();
+                    getSharedPreferences("agent", MODE_PRIVATE).edit()
+                            .putBoolean("voice_auto_send", on).apply();
+                    if (talk != null) {
+                        talk.setAutoSend(on);
+                    }
+                    renderVoice();
+                })
+                .setNeutralButton(Tr.t("语音识别设置"), (d, w) -> openVoiceInputSettings())
+                .setNegativeButton(Tr.t("取消"), null)
                 .show();
     }
 
@@ -2697,14 +3183,33 @@ public class MainActivity extends Activity {
         // thinking dots, the capsule fold timer) captures `this`. Left running
         // after the activity is gone they keep it, and its whole view tree,
         // reachable from a static handler queue.
+        if (talk != null) {
+            talk.abort();     // stop the microphone and drop the recognizer
+        }
         handler.removeCallbacksAndMessages(null);
         polling = false;
         super.onDestroy();
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        // A take does not survive leaving the screen: no recording in the
+        // background, no transcript arriving into a screen the user left.
+        if (talk != null) {
+            talk.abort();
+        }
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
+        // A call, a split-screen neighbour or another window: do not keep the
+        // microphone open behind it. onStop covers the same ground later; this
+        // catches the pause without a stop.
+        if (talk != null) {
+            talk.abort();
+        }
         saveNow();          // a session switch or a kill must not lose the last line
     }
 

@@ -362,6 +362,36 @@ final class Tr {
         put("无线调试没有在监听（端口不可用）。", "Wireless debugging is not listening (its port is not available).");
         put("\n请到「设置 → 开发者选项 → 无线调试」先关掉再打开，然后点这里重新配对。", "\nGo to Settings → Developer options → Wireless debugging, switch it off and on, then tap here to pair again.");
         put("重新配对", "Pair again");
+        put("按住说话", "Hold to talk");
+        put("正在听… 上滑发送，再上滑取消", "Listening… slide up to send, further up to cancel");
+        put("松手发送", "Release to send");
+        put("松手取消", "Release to cancel");
+        put("转文字…", "Transcribing…");
+        put("系统语音识别不可用", "Speech recognition is unavailable");
+        put("需要麦克风权限才能语音输入。", "Microphone access is needed for voice input.");
+        put("去设置", "Open settings");
+        put("重试", "Try again");
+        put("已允许麦克风：按住麦克风即可说话", "Microphone allowed: hold the mic to talk");
+        put("打不开系统设置：", "Could not open settings: ");
+        put("已取消任务", "Task cancelled");
+        put("现在没有在跑的任务", "Nothing is running right now");
+        put("语音识别没有响应，请重试", "Speech recognition is not responding; try again");
+        put("没听清", "Did not catch that");
+        put("系统语音服务连不上", "Cannot reach the phone's speech service");
+        put("识别服务忙，请稍后再试", "The speech service is busy; try again shortly");
+        put("语音识别语言不支持", "The speech language is not supported");
+        put("准备中…", "Getting ready…");
+        put("正在听… 再点一下结束", "Listening… tap again to stop");
+        put("正在听…（说完发送）", "Listening… (sends when done)");
+        put("手机还没有选择语音识别服务。", "No speech recognition service is selected on this phone.");
+        put("请在系统设置里选择语音识别服务。", "Choose one in system settings.");
+        put("系统语音服务没有麦克风权限，请到系统设置里给它授权。", "The system speech service has no microphone permission; grant it in Settings.");
+        put("语音输入", "Voice input");
+        put("语音识别服务", "Speech recognition service");
+        put("未选择", "Not selected");
+        put("语音识别设置", "Speech settings");
+        put("说完自动发送", "Send automatically when done");
+        put("打开后，说完（或松手）就直接发送；上滑仍然是取消。", "With this on, a finished take (or releasing the button) sends at once; sliding up still cancels.");
     }
 
     /** Translate every TextView under {@code root} that has a mapping. */
