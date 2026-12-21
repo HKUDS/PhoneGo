@@ -7,8 +7,9 @@
 **CLI+GUI · 高速 · 強力 · 高信頼 · 低コストなスマートフォン操作エージェント**
 
 <p>
-  <a href="https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.0/PhoneGo-0.4.0-arm64.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20Download-PhoneGo%200.4.0%20%C2%B7%20Android-00d9ff?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0f19" height="34" alt="Android 版 PhoneGo 0.4.0 をダウンロード"></a>
+  <a href="https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.8/PhoneGo-0.4.8-arm64.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20Download-PhoneGo%200.4.8%20%C2%B7%20Android-00d9ff?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0f19" height="34" alt="Android 版 PhoneGo 0.4.8 をダウンロード"></a>
   <a href="#-phonego-の使い方"><img src="https://img.shields.io/badge/%F0%9F%93%96%20Install-guide-4ecdc4?style=for-the-badge&logoColor=white&labelColor=1a1a2e" height="34" alt="まずインストールガイドを読む"></a>
+  <a href="https://github.com/HKUDS/PhoneGo/releases"><img src="https://img.shields.io/github/downloads/HKUDS/PhoneGo/total?style=for-the-badge&logo=github&logoColor=white&labelColor=1a1a2e&color=00d9ff&label=downloads" height="34" alt="PhoneGo APK の総ダウンロード数"></a>
 </p>
 <p>
   <a href="./Communication.md"><img src="https://img.shields.io/badge/💬Feishu-Group-07c160?style=for-the-badge&logoColor=white&labelColor=1a1a2e" height="22"></a>
@@ -25,9 +26,30 @@ PhoneGo をダウンロードして、Android スマートフォン上で直接�
 
 - スマートフォン上で直接**ダウンロードして実行**できます。
 - 自然言語で**タスクを説明**します。
+- **マイクを押して話す** — タスクを話すと、スマートフォン標準の音声認識がテキストにします（API キー不要）。
 - 関連するアプリの**操作を PhoneGo に任せ**ます。
 - **PhoneGo はバックグラウンドで動作する**ため、その間もスマートフォンを自由に使えます。
 - タスクが完了したら**結果を受け取り**ます。
+
+## 📰 ニュース
+
+- **2026-12-18** 🎙️ **PhoneGo 0.4.8 — 押して話す** — 送信ボタンの隣のマイクを押して話すと、スマートフォン標準の音声認識が文字を入力欄に入れます。押したまま上にスライドで送信、さらに上にスライドで取り消し。「話し終わったら自動送信」も設定で切り替えられます。タップでハンズフリー録音（TalkBack 対応）、「停止」などのストップワードで実行中のタスクを中断、音声認識サービスが未設定のときは案内とリンクを表示します。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.8)
+- **2026-12-14** 🛠️ **PhoneGo 0.4.7 — クリックも保存も、より確実に** — コミュニティと私たちによる修正：アトミック書き込みが一時ファイルを共有しなくなり、長押し可能なコンテナがタップ対象として扱われなくなり、スクリーンショットのラッパーがタスクをまたいで積み重ならなくなり、「重新配对」ボタンが動作するようになりました。評価用ヘルパーの未認証シェルも撤去しました。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.7)
+- **2026-11-27** 🧠 **PhoneGo 0.4.6 — 長いタスクはスマートフォンの上でも生き残る** — ラウンドごとに書かれるチェックポイント（「继续」で再開）、`note()` / `notes()` のワークスペース、コンテキストの圧縮、完了したサブタスクを飛ばすプランのマイルストーン、裏付けのない数値を明示する回答チェック。CAPTCHA 待ちが 4 分で切れなくなり、仮想ディスプレイのスクロールが動作し、`CalledFromWrongThreadException` のクラッシュも修正しました。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.6)
+- **2026-11-22** 🤝 **PhoneGo 0.4.5 — CAPTCHA はあなたに渡される** — モデルがタスクの途中でスライダーやパズルをあなたに渡し、回答後に同じタスクを続行できます。仮想ディスプレイ上で起動できないアプリは、スマートフォン本体の画面でクロールできます。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.5)
+
+<details>
+<summary>過去のニュース</summary>
+
+- **2026-11-21** 📱 **PhoneGo 0.4.4 — スマートフォンはあなたのもののまま** — スマートフォンの画面に飛んだページは、画面を奪う代わりに読み込み画面へ戻されます。チャットが「実行中…」で固まらなくなり、トランスクリプトはアトミックに書き込まれ、adb 接続は自己復旧します。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.4)
+- **2026-11-20** 🩺 **PhoneGo 0.4.3 — 沈黙した agent に気づいて再起動する** — ハートビート監視が応答を止めた agent を再起動します。最初のメッセージの待機は 60 秒から 100 秒になりました。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.3)
+- **2026-11-19** 🎛️ **PhoneGo 0.4.2 — チャットが残り、設定はシンプルに** — 完了したタスクが空のチャットを残さなくなり、セッション一覧はすべての会話を保持し、モデル設定は 1 行のプロバイダー選択にまとまりました。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.2)
+- **2026-11-19** ♻️ **PhoneGo 0.4.1 — アプリが自分の agent を再起動する** — 停止した agent が自分で再起動します。最初のメッセージの待機が長くなり、APK に `.sha256` ファイルが付属します。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.1)
+- **2026-11-17** 🌐 **PhoneGo 0.4.0 — 英語のインターフェース** — すべてのラベルが 1 つの翻訳テーブルを通り、Settings → Language はスマートフォンのシステム言語に従います。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.0)
+- **2026-11-17** 🔀 **PhoneGo 0.3.0 — アプリをまたぐ引き継ぎ** — あるサブタスクが読んだ内容が次に引き継がれ、タスク終了時にスマートフォンが戻ってきます。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.3.0)
+- **2026-11-15** 📦 **PhoneGo 0.2.0 — Android アプリ プレビュー** — 最初の公開ビルド：agent がスマートフォンの中で動き、仮想ディスプレイ上で対象アプリを操作します。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.2.0)
+
+</details>
 
 ## PhoneGo は何が違うのか？
 
@@ -134,11 +156,13 @@ PhoneGo は Android スマートフォン上で直接動作し、コンピュー
 
 ### 1. ダウンロードとインストール
 
-**[PhoneGo-0.4.0-arm64.apk](https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.0/PhoneGo-0.4.0-arm64.apk)** をダウンロードします。
+**[PhoneGo-0.4.8-arm64.apk](https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.8/PhoneGo-0.4.8-arm64.apk)** をダウンロードします。
 
 **動作要件:** Android 14+ · ARM64
 
 APK を開き、このソースからのインストールを許可します。MIUI 端末では、確認が表示されたら **Continue** をタップします。
+
+APK がインストールできない、またはアプリを開いた後にペアリングできない場合は、画面に表示された文を **[Errors and fixes](docs/errors.md)** で確認してください。
 
 ### 2. PhoneGo をスマートフォンに接続する
 
@@ -156,15 +180,9 @@ PhoneGo はシステムのダイアログからペアリングコードを読み
 
 **Settings → Model Settings** に移動します。
 
-1. プロバイダーを選択します：
-   - OpenRouter
-   - DeepSeek
-   - Zhipu
-   - Alibaba Bailian
-   - SiliconFlow
-   - 独自の互換エンドポイント
-2. API キーを入力します。
-3. **Test Connection** をタップします。
+1. **Provider** をタップして選びます：DeepSeek（公式）、DeepSeek、OpenRouter、Zhipu、Alibaba Bailian、SiliconFlow、Moonshot Kimi、OpenAI、Gemini、Anthropic、ローカルエンドポイント、その他の互換エンドポイント用の **Custom**。選ぶと base URL とモデルが自動で入ります。
+2. API キーを入力します — `sk-or-v1-…` のキーなら OpenRouter が自動で選ばれます。
+3. それ以外（モデル ID、base URL、ビジョンモデル、ステップ上限）は **Advanced** の下にあります。保存すると接続テストが実行され、結果が表示されます。
 
 PhoneGo にはモデルや API キーが同梱されていないため、使用するモデルのエンドポイントはご自身で管理できます。
 
@@ -177,6 +195,8 @@ PhoneGo にはモデルや API キーが同梱されていないため、使用�
 > *設定を開いて、接続している Wi-Fi ネットワークを教えて。*
 
 PhoneGo がアプリを開き、必要な手順を実行して、結果を報告します。
+
+**手順がうまくいかない場合**は、画面に出た文が一番の近道です：**[Errors and fixes](docs/errors.md)** に、ペアリング、ローカル agent、モデルキー、マップなど、アプリが表示できる文と原因・対処がまとまっています。
 
 ## 🌐 言語とアップデート
 
@@ -229,6 +249,12 @@ PhoneGo は、確認なしに機密性の高い操作を完了することはあ
 
 パスワード、認証コード、その他の機密性の高い認証手順は、ユーザーに操作を戻します。
 
+これが既定の動作です。Settings にある **Never ask me about money** スイッチで確認を省略できます（有効にする前に一度確認があり、スマートフォンを変更するシェルコマンドにも適用されます）。
+
+### 何か問題が起きたら、どこを見ればいいですか？
+
+まずアプリが表示した文を確認してください。**[Errors and fixes](docs/errors.md)** はその文言から逆引きできます：意味、対処、そして詳細は [manual](docs/manual.md) の該当節にあります。そこになければ、その文と直前に行ったことを添えて issue を開いてください。
+
 ## 📚 ドキュメント
 
 どこから始めればよいかわからない場合は、まず **[Getting Started](docs/getting-started.md)** で PhoneGo をインストールし、最初のタスクを完了してみてください。
@@ -240,7 +266,9 @@ PhoneGo は、確認なしに機密性の高い操作を完了することはあ
 | 🧩 **[PhoneGo の仕組み](docs/product-app.md)** | PhoneGo の製品設計とシステムアーキテクチャをわかりやすく紹介します。 |
 | 🗺️ **[アプリのナビゲーションマップの構築](docs/map-building.md)** | PhoneGo がアプリを探索し、その画面とナビゲーションの経路を再利用可能なコマンドにコンパイルする方法です。 |
 | 🛠️ **[Android 開発ガイド](android-app/README.md)** | Gradle、Chaquopy、仮想ディスプレイのヘルパーを使って Android アプリをビルドする方法です。 |
+| 🧯 **[エラーと対処](docs/errors.md)** | 画面に表示された文から、意味と対処を調べられます。 |
 | 🎬 **[例と録画](docs/showcase/)** | 実機でのデモと、ビジョンのみのエージェントとの並列比較です。 |
+| 📦 **[変更履歴](CHANGELOG.md)** | 各リリースの変更内容と、APK 名・チェックサムです。 |
 
 ## 🌟 引用
 
