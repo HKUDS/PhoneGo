@@ -7,7 +7,7 @@
 **CLI+GUI · 高速 · 強力 · 高信頼 · 低コストなスマートフォン操作エージェント**
 
 <p>
-  <a href="https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.8/PhoneGo-0.4.8-arm64.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20Download-PhoneGo%200.4.8%20%C2%B7%20Android-00d9ff?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0f19" height="34" alt="Android 版 PhoneGo 0.4.8 をダウンロード"></a>
+  <a href="https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.9/PhoneGo-0.4.9-arm64.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20Download-PhoneGo%200.4.9%20%C2%B7%20Android-00d9ff?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0f19" height="34" alt="Android 版 PhoneGo 0.4.9 をダウンロード"></a>
   <a href="#-phonego-の使い方"><img src="https://img.shields.io/badge/%F0%9F%93%96%20Install-guide-4ecdc4?style=for-the-badge&logoColor=white&labelColor=1a1a2e" height="34" alt="まずインストールガイドを読む"></a>
   <a href="https://github.com/HKUDS/PhoneGo/releases"><img src="https://img.shields.io/github/downloads/HKUDS/PhoneGo/total?style=for-the-badge&logo=github&logoColor=white&labelColor=1a1a2e&color=00d9ff&label=downloads" height="34" alt="PhoneGo APK の総ダウンロード数"></a>
 </p>
@@ -33,14 +33,15 @@ PhoneGo をダウンロードして、Android スマートフォン上で直接�
 
 ## 📰 ニュース
 
+- **2026-12-22** 🛠️ **PhoneGo 0.4.9 — ガード記録がディスクに残る** — per-app のリスクとクロールペースの記録をディレクトリなしのファイル名（`risks.json`、`pacing.json`）に保存しても、もう黙って失敗しません。`os.makedirs("")` が投げた例外が握りつぶされ、記録は再読み込み時に消えていました。（PR #12、@pengpengyi92）このリリースでは日本語 README も追加されました。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.9)
 - **2026-12-18** 🎙️ **PhoneGo 0.4.8 — 押して話す** — 送信ボタンの隣のマイクを押して話すと、スマートフォン標準の音声認識が文字を入力欄に入れます。押したまま上にスライドで送信、さらに上にスライドで取り消し。「話し終わったら自動送信」も設定で切り替えられます。タップでハンズフリー録音（TalkBack 対応）、「停止」などのストップワードで実行中のタスクを中断、音声認識サービスが未設定のときは案内とリンクを表示します。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.8)
 - **2026-12-14** 🛠️ **PhoneGo 0.4.7 — クリックも保存も、より確実に** — コミュニティと私たちによる修正：アトミック書き込みが一時ファイルを共有しなくなり、長押し可能なコンテナがタップ対象として扱われなくなり、スクリーンショットのラッパーがタスクをまたいで積み重ならなくなり、「重新配对」ボタンが動作するようになりました。評価用ヘルパーの未認証シェルも撤去しました。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.7)
 - **2026-11-27** 🧠 **PhoneGo 0.4.6 — 長いタスクはスマートフォンの上でも生き残る** — ラウンドごとに書かれるチェックポイント（「继续」で再開）、`note()` / `notes()` のワークスペース、コンテキストの圧縮、完了したサブタスクを飛ばすプランのマイルストーン、裏付けのない数値を明示する回答チェック。CAPTCHA 待ちが 4 分で切れなくなり、仮想ディスプレイのスクロールが動作し、`CalledFromWrongThreadException` のクラッシュも修正しました。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.6)
-- **2026-11-22** 🤝 **PhoneGo 0.4.5 — CAPTCHA はあなたに渡される** — モデルがタスクの途中でスライダーやパズルをあなたに渡し、回答後に同じタスクを続行できます。仮想ディスプレイ上で起動できないアプリは、スマートフォン本体の画面でクロールできます。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.5)
 
 <details>
 <summary>過去のニュース</summary>
 
+- **2026-11-22** 🤝 **PhoneGo 0.4.5 — CAPTCHA はあなたに渡される** — モデルがタスクの途中でスライダーやパズルをあなたに渡し、回答後に同じタスクを続行できます。仮想ディスプレイ上で起動できないアプリは、スマートフォン本体の画面でクロールできます。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.5)
 - **2026-11-21** 📱 **PhoneGo 0.4.4 — スマートフォンはあなたのもののまま** — スマートフォンの画面に飛んだページは、画面を奪う代わりに読み込み画面へ戻されます。チャットが「実行中…」で固まらなくなり、トランスクリプトはアトミックに書き込まれ、adb 接続は自己復旧します。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.4)
 - **2026-11-20** 🩺 **PhoneGo 0.4.3 — 沈黙した agent に気づいて再起動する** — ハートビート監視が応答を止めた agent を再起動します。最初のメッセージの待機は 60 秒から 100 秒になりました。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.3)
 - **2026-11-19** 🎛️ **PhoneGo 0.4.2 — チャットが残り、設定はシンプルに** — 完了したタスクが空のチャットを残さなくなり、セッション一覧はすべての会話を保持し、モデル設定は 1 行のプロバイダー選択にまとまりました。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.2)
@@ -156,7 +157,7 @@ PhoneGo は Android スマートフォン上で直接動作し、コンピュー
 
 ### 1. ダウンロードとインストール
 
-**[PhoneGo-0.4.8-arm64.apk](https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.8/PhoneGo-0.4.8-arm64.apk)** をダウンロードします。
+**[PhoneGo-0.4.9-arm64.apk](https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.9/PhoneGo-0.4.9-arm64.apk)** をダウンロードします。
 
 **動作要件:** Android 14+ · ARM64
 

@@ -7,7 +7,7 @@
 **CLI+GUI · 快 · 强 · 可靠 · 成本低 的手机操作 Agent**
 
 <p>
-  <a href="https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.8/PhoneGo-0.4.8-arm64.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20%E4%B8%8B%E8%BD%BD-PhoneGo%200.4.8%20%C2%B7%20Android-00d9ff?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0f19" height="34" alt="下载 PhoneGo 0.4.8（Android）"></a>
+  <a href="https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.9/PhoneGo-0.4.9-arm64.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20%E4%B8%8B%E8%BD%BD-PhoneGo%200.4.9%20%C2%B7%20Android-00d9ff?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0f19" height="34" alt="下载 PhoneGo 0.4.9（Android）"></a>
   <a href="#-怎么用"><img src="https://img.shields.io/badge/%F0%9F%93%96%20%E5%AE%89%E8%A3%85%E6%8C%87%E5%8D%97-4ecdc4?style=for-the-badge&logoColor=white&labelColor=1a1a2e" height="34" alt="先看安装指南"></a>
   <a href="https://github.com/HKUDS/PhoneGo/releases"><img src="https://img.shields.io/github/downloads/HKUDS/PhoneGo/total?style=for-the-badge&logo=github&logoColor=white&labelColor=1a1a2e&color=00d9ff&label=%E4%B8%8B%E8%BD%BD" height="34" alt="PhoneGo APK 累计下载次数"></a>
 </p>
@@ -33,14 +33,15 @@
 
 ## 📰 更新动态
 
+- **2026-12-22** 🛠️ **PhoneGo 0.4.9 — 守卫记录不再丢** — 把 per-app 的风险和爬取节奏记录存到裸文件名（`risks.json`、`pacing.json`）时，不再静默失败：原先 `os.makedirs("")` 抛出的错误被吞掉了，记录重启后就不见了。（PR #12，@pengpengyi92）这个版本还带来了日语 README。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.9)
 - **2026-12-18** 🎙️ **PhoneGo 0.4.8 — 按住说话** — 按住发送键旁的麦克风说话，手机自带的语音识别把字填进输入框；上滑发送、再上滑取消，也可以打开「说完自动发送」。点一下麦克风开始免手说话（读屏用户），说「停止」取消正在跑的任务；手机没选语音识别服务时会给出说明并带你去设置。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.8)
 - **2026-12-14** 🛠️ **PhoneGo 0.4.7 — 点得更准，存得更稳** — 三处社区修复加一处我们自己的：原子写不再共用一个临时文件、长按容器不再被当成可点目标、截图包装不再跨任务堆叠、「重新配对」按钮现在真的能用。评测助手的未鉴权 shell 入口也已关闭。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.7)
 - **2026-11-27** 🧠 **PhoneGo 0.4.6 — 长任务能活下来** — 每轮写盘的检查点（回「继续」即可续做）、跨任务携带的工作区笔记（`note()` / `notes()`）、上下文压缩、跳过已完成子任务的计划里程碑，以及会如实标出无法核对项的结论自检。验证码等待不再在 4 分钟被杀、虚拟屏滚动修复、`CalledFromWrongThreadException` 崩溃修复。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.6)
-- **2026-11-22** 🤝 **PhoneGo 0.4.5 — 验证码交给你** — 模型可以在任务中途把滑块/拼图验证交给你，你回复后继续原任务；虚拟屏上起不来的 App 可以直接在手机上爬。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.5)
 
 <details>
 <summary>更早的动态</summary>
 
+- **2026-11-22** 🤝 **PhoneGo 0.4.5 — 验证码交给你** — 模型可以在任务中途把滑块/拼图验证交给你，你回复后继续原任务；虚拟屏上起不来的 App 可以直接在手机上爬。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.5)
 - **2026-11-21** 📱 **PhoneGo 0.4.4 — 手机还是你的** — 跳到手机屏的页面会被搬回而不是占屏、聊天不再卡在「执行中…」、对话记录原子写入、adb 连接能自愈。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.4)
 - **2026-11-20** 🩺 **PhoneGo 0.4.3 — 不吭声的 agent 会被发现并重启** — 心跳看门狗会重启停止响应的 agent，首条消息等待从 60 秒延长到 100 秒。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.3)
 - **2026-11-19** 🎛️ **PhoneGo 0.4.2 — 对话留住，设置变简单** — 任务结束不再留下空白对话、会话列表不再丢会话、模型设置收成一行提供商。[发布说明](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.2)
@@ -155,7 +156,7 @@ PhoneGo 直接跑在安卓手机上——不需要电脑。
 
 ### 1. 下载与安装
 
-下载 **[PhoneGo-0.4.8-arm64.apk](https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.8/PhoneGo-0.4.8-arm64.apk)**。
+下载 **[PhoneGo-0.4.9-arm64.apk](https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.9/PhoneGo-0.4.9-arm64.apk)**。
 
 **系统要求：** Android 14 及以上 · ARM64
 

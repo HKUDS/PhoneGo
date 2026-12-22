@@ -13,6 +13,30 @@ versions are the app's own — the CLI in this repository has its own history.
 
 ---
 
+## 0.4.9 — 2026-12-22
+
+`PhoneGo-0.4.9-arm64.apk` · SHA-256 `f4ee9b026e96b579183b4206b6e958a0d68a0a10bc70e57e95500c89a9fdd1c9`
+
+**English**
+
+- **Fixed**: the per-app risk and crawl-pacing stores no longer lose records
+  when the configured path has no directory part (`risks.json`, `pacing.json`).
+  `os.makedirs("")` was raising, the error was caught and printed, and nothing
+  was written — a captcha record or a manual replay-avoidance mark was gone when
+  it was reloaded. (PR #12, @pengpengyi92)
+- **Docs**: a Japanese README (`README_JA.md`), linked from the English and
+  Chinese READMEs. (PR #9, @eltociear)
+
+**中文**
+
+- **修复**：当配置的路径没有目录部分时（`risks.json`、`pacing.json`），per-app
+  的风险与爬取节奏记录不再丢失。原先 `os.makedirs("")` 抛出的错误被吞掉，记录
+  根本没有写盘——验证码记录或手动「别重放」标记重启后就没了。（PR #12，@pengpengyi92）
+- **文档**：新增日语 README（`README_JA.md`），并在中英文 README 里加了链接。
+  （PR #9，@eltociear）
+
+---
+
 ## 0.4.8 — 2026-12-18
 
 `PhoneGo-0.4.8-arm64.apk` · SHA-256 `4e11c9a12046416d3245a4f5888f1c92f6d9161c8e4ecb90a2eac92be5a95d5b`
