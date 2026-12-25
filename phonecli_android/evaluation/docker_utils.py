@@ -117,6 +117,9 @@ def start_avd(port, avd_name):
     return send_post_request(url, headers, data)
 
 
+_UNSAFE_GREP_CHARS = set("^$*+?[](){}\\;&`<>!\n\r")
+
+
 def _split_grep_pipe(command):
     if not isinstance(command, str) or "|" not in command:
         return command, None
@@ -130,7 +133,13 @@ def _split_grep_pipe(command):
         tokens = shlex.split(rhs)
     except ValueError:
         return command, None
-    if len(tokens) != 2 or tokens[0] != "grep" or not tokens[1] or tokens[1].startswith("-"):
+    if (
+        len(tokens) != 2
+        or tokens[0] != "grep"
+        or not tokens[1]
+        or tokens[1].startswith("-")
+        or any(ch in _UNSAFE_GREP_CHARS for ch in tokens[1])
+    ):
         return command, None
     return base_cmd, tokens[1]
 

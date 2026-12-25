@@ -185,6 +185,9 @@ def test_setting_adb_queries_work_through_docker_helper(helper, monkeypatch, uti
         "adb -s emulator-5554 shell ls | grep foo; id",
         "adb -s emulator-5554 shell ls | grep foo | tee /tmp/x",
         "adb -s emulator-5554 shell ls | grep 'unclosed",
+        "adb -s emulator-5554 shell ls | grep '^foo'",
+        "adb -s emulator-5554 shell ls | grep 'a.*b'",
+        "adb -s emulator-5554 shell ls | grep '$(id)'",
     ):
         res = docker_utils.execute_adb_command(6060, bad_piped)
         assert "error" in res and "result" not in res
