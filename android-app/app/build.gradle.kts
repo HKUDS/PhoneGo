@@ -21,8 +21,8 @@ defaultConfig {
         applicationId = "com.phoneagent.app"
         minSdk = 34
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.4.9"
+        versionCode = 14
+        versionName = "0.4.10"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

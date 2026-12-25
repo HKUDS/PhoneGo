@@ -13,6 +13,57 @@ versions are the app's own — the CLI in this repository has its own history.
 
 ---
 
+## 0.4.10 — 2026-12-25
+
+`PhoneGo-0.4.10-arm64.apk` · SHA-256 `1a4f827772c584d44129d10c4fa74cbc8f961863df57caae0b85c0674f5ebfac`
+
+**English**
+
+- **New — self-check and repair**: Settings → Diagnostics (or long-press
+  Settings → Environment check) shows the local agent, heartbeat,
+  accessibility, wireless debugging, pairing, model key, speech service,
+  display health and the latest round timings. **Fix now** restores
+  accessibility, rebuilds the virtual display while no task is running, or
+  restarts an agent whose heartbeat is stale; **Export diagnostics** writes a
+  JSON file to Download without task text or keys. A new `GET /health` backs
+  it and does not touch adb while a task, crawl or benchmark owns the display.
+- **New — talk while it works**: `POST /task/<id>/steer` adds a message to a
+  task that is already running. The App keeps Send available during a task and
+  the agent reads the message before its next VLM round (also inside
+  subtasks). It does not start a new task; messages that arrive too late are
+  reported when the task ends.
+- **New — per-round timing**: each VLM round records observe/model/action/total
+  milliseconds in the task record. `/task/<id>`, `/tasks` and `/health` expose
+  them; Diagnostics shows the last task's averages.
+- **Improved**: loop and stale-screen guards ask the user before giving up
+  (reply 「停止」 to end); a task-start display check rebuilds a dead virtual
+  display instead of launching the app on the user's own screen; a task that
+  ends while a question is open no longer leaves the next message addressed to
+  a finished task.
+- **Repo**: CI for Python and Android unit tests, `SECURITY.md`, pinned App
+  Python dependencies and pinned test requirements; private vulnerability
+  reporting is enabled.
+
+**中文**
+
+- **新增——自检与修复**：设置 → 诊断（或长按设置 → 环境自检）显示本地
+  agent、心跳、无障碍、无线调试、配对、模型密钥、语音服务、虚拟屏状态和最近
+  任务的耗时。**一键修复** 会恢复无障碍、在空闲时重建虚拟屏，或重启心跳停滞的
+  agent；**导出诊断** 把不含任务内容和密钥的 JSON 存到「下载」。新增
+  `GET /health`，任务/爬取/评测占用 adb 时不触碰设备。
+- **新增——任务中补充**：`POST /task/<id>/steer` 把消息加进正在跑的任务。
+  App 在任务期间保持发送可用；agent 在下一轮 VLM（含子任务）前读取。不会新建
+  任务；来不及处理会在任务结束时说明。
+- **新增——每轮耗时**：每个 VLM 轮记录观察/模型/动作/总计毫秒，进入任务记录；
+  `/task/<id>`、`/tasks`、`/health` 可见，诊断面板显示最近任务均值。
+- **改进**：循环/页面停滞会先问用户再结束（回复「停止」结束任务）；任务开始前
+  会重建已经死掉的虚拟屏，而不是把 App 落到用户自己的屏幕上；任务在等待提问
+  时结束，下一条消息不再发给已结束的任务。
+- **仓库**：Python 与 Android 单测 CI、`SECURITY.md`、App Python 依赖与测试
+  依赖锁版本；已开启私有漏洞报告。
+
+---
+
 ## 0.4.9 — 2026-12-22
 
 `PhoneGo-0.4.9-arm64.apk` · SHA-256 `f4ee9b026e96b579183b4206b6e958a0d68a0a10bc70e57e95500c89a9fdd1c9`

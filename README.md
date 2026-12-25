@@ -7,7 +7,7 @@ English · [Chinese](README_CN.md) · [日本語](README_JA.md)
 **CLI+GUI · Fast · Powerful · Reliable · Cost-Effective Phone-Use Agent**
 
 <p>
-  <a href="https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.9/PhoneGo-0.4.9-arm64.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20Download-PhoneGo%200.4.9%20%C2%B7%20Android-00d9ff?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0f19" height="34" alt="Download PhoneGo 0.4.9 for Android"></a>
+  <a href="https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.10/PhoneGo-0.4.10-arm64.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20Download-PhoneGo%200.4.10%20%C2%B7%20Android-00d9ff?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0f19" height="34" alt="Download PhoneGo 0.4.10 for Android"></a>
   <a href="#-how-to-use-phonego"><img src="https://img.shields.io/badge/%F0%9F%93%96%20Install-guide-4ecdc4?style=for-the-badge&logoColor=white&labelColor=1a1a2e" height="34" alt="Read the install guide first"></a>
   <a href="https://github.com/HKUDS/PhoneGo/releases"><img src="https://img.shields.io/github/downloads/HKUDS/PhoneGo/total?style=for-the-badge&logo=github&logoColor=white&labelColor=1a1a2e&color=00d9ff&label=downloads" height="34" alt="Total PhoneGo APK downloads"></a>
 </p>
@@ -27,20 +27,23 @@ Tell PhoneGo what you want. It opens and operates the right apps, gets the task 
 - **Download and run** directly on your phone.
 - **Describe the task** in natural language.
 - **Hold the mic to talk** — speak the task; the phone's own speech recognition turns it into text (no API key).
+- **Talk while it works** — send an addition while a task is running; it takes effect at the next step.
+- **Self-check and repair** — Settings → Diagnostics shows what is wrong and fixes what it can.
 - **Let PhoneGo operate** the relevant apps.
 - **PhoneGo works in the background**, so your phone remains yours to use.
 - **Get the result** when the task is complete.
 
 ## 📰 News
 
+- **2026-12-25** 🛠️ **PhoneGo 0.4.10 — self-check and talk while it works** — Settings → Diagnostics checks the whole setup and **Fix now** restores accessibility, rebuilds the virtual display, or restarts a frozen agent; **Export diagnostics** writes a JSON with no task text or keys. A message sent while a task is running is added to that task at its next step instead of starting a new one. Also: stuck runs ask you first, per-round timings, a dead display is rebuilt before a task, and CI/SECURITY.md. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.10)
 - **2026-12-22** 🛠️ **PhoneGo 0.4.9 — guard records stay on disk** — Saving per-app risk and crawl-pacing records to a bare filename (`risks.json`, `pacing.json`) no longer fails silently: `os.makedirs("")` raised, the error was swallowed, and the record was gone on reload. (PR #12, @pengpengyi92) Also in this release: a Japanese README. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.9)
 - **2026-12-18** 🎙️ **PhoneGo 0.4.8 — hold to talk** — Hold the microphone next to send and speak: the phone's own speech recognition puts the words in the input, slide up to send and further up to cancel, or turn on "Send automatically when done". A tap starts a hands-free take for TalkBack, stop words cancel a running task, and the app now explains—and links to—a missing speech service. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.8)
 - **2026-12-14** 🛠️ **PhoneGo 0.4.7 — steadier clicks, steadier saves** — Three fixes from the community and one from us: atomic writes no longer share a staging file, a long-clickable container is no longer treated as a tap target, the screenshot wrapper stops stacking across tasks, and the 「重新配对」 button now works. The evaluation helper's unauthenticated shell approach is removed. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.7)
-- **2026-11-27** 🧠 **PhoneGo 0.4.6 — the long task survives the phone** — Checkpoints written every round (resume with 「继续」), a workspace with `note()` / `notes()` carried into the next task, context compaction, plan milestones that skip finished subtasks, and an answer check that names anything it cannot back up. Captcha waits no longer die at four minutes, virtual-display scrolling works, and the `CalledFromWrongThreadException` crash is fixed. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.6)
 
 <details>
 <summary>Earlier news</summary>
 
+- **2026-11-27** 🧠 **PhoneGo 0.4.6 — the long task survives the phone** — Checkpoints written every round (resume with 「继续」), a workspace with `note()` / `notes()` carried into the next task, context compaction, plan milestones that skip finished subtasks, and an answer check that names anything it cannot back up. Captcha waits no longer die at four minutes, virtual-display scrolling works, and the `CalledFromWrongThreadException` crash is fixed. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.6)
 - **2026-11-22** 🤝 **PhoneGo 0.4.5 — a captcha is handed over** — The model can hand a slider or puzzle to you mid-task and continue the same task when you answer; apps that cannot start on the virtual display can be crawled on the phone itself. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.5)
 - **2026-11-21** 📱 **PhoneGo 0.4.4 — the phone stays yours** — A page that jumps to your screen is pulled back instead of taking over, the chat no longer hangs on "executing…", transcripts are written atomically, and the adb connection heals itself. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.4)
 - **2026-11-20** 🩺 **PhoneGo 0.4.3 — a silent agent is noticed and restarted** — The heartbeat watchdog restarts an agent that stopped answering, and the first message waits 100 seconds instead of 60. [Release notes](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.3)
@@ -157,7 +160,7 @@ PhoneGo runs directly on your Android phone—no computer required.
 
 ### 1. Download and Install
 
-Download **[PhoneGo-0.4.9-arm64.apk](https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.9/PhoneGo-0.4.9-arm64.apk)**.
+Download **[PhoneGo-0.4.10-arm64.apk](https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.10/PhoneGo-0.4.10-arm64.apk)**.
 
 **Requirements:** Android 14+ · ARM64
 
