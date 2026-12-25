@@ -13,6 +13,7 @@ import android.os.PowerManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -111,6 +112,9 @@ public class MainActivity extends Activity {
     // which task the cancel button should stop, and how much of its step list
     // has already been shown
     private String currentTaskId = "";
+    //: A task is running and the send button is a steering channel. setBusy
+    //: owns this; it is false after a poll failure even if the id is still set.
+    private boolean taskBusy;
     //: Is a poll chain alive? MIUI's power keeper froze this process mid-task
     //: and the chain died with it, leaving Tr.t("执行中…") on screen forever.
     private boolean polling = false;
@@ -347,6 +351,14 @@ public class MainActivity extends Activity {
             awaitingTaskId = "";
             append(Tr.t("你"), text);
             answerTask(id, text);
+            return;
+        }
+        if (taskBusy && !currentTaskId.isEmpty()) {
+            // Talk while it works: the task keeps its id, the message is added
+            // to it at the next round instead of starting a second task.
+            String id = currentTaskId;
+            append(Tr.t("你"), text);
+            steerTask(id, text);
             return;
         }
         // 「继续」 alone means "pick up where the interrupted run stopped".
@@ -1887,8 +1899,10 @@ public class MainActivity extends Activity {
                         ui(() -> {
                             currentTaskId = found;
                             shownSteps = 0;
+                            taskBusy = true;
                             statusRow.setVisibility(View.VISIBLE);
                             statusText.setText(Tr.t("接续上次的任务…"));
+                            updateComposer();
                             poll(found, 0);
                         });
                         return;
@@ -2413,16 +2427,7 @@ public class MainActivity extends Activity {
         diag.setTextSize(13f);
         diag.setTextColor(getColor(R.color.ink_soft));
         diag.setPadding(0, dp(14), 0, dp(4));
-        diag.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle(Tr.t("运行环境"))
-                .setMessage((bootInfo.isEmpty() ? Tr.t("尚未启动") : bootInfo)
-                        + Tr.t("\n\n心跳：") + beatLine())
-                .setPositiveButton(Tr.t("知道了"), null)
-                .setNeutralButton(Tr.t("立即重连"), (d2, w2) -> {
-                    alert(Tr.t("正在检查连接…"));
-                    healAgent(true);
-                })
-                .show());
+        diag.setOnClickListener(v -> showEnvironmentCheck());
 
         TextView keyLabel = new TextView(this);
         keyLabel.setText("API Key");
@@ -2847,7 +2852,8 @@ public class MainActivity extends Activity {
                         Tr.t("无障碍服务"), Tr.t("电池优化（后台运行）"),
                         Tr.t("导出备份（含 API Key）"), Tr.t("导入备份"),
                         Tr.t("语音输入"),
-                        Tr.t("语言 / Language")}, (d, which) -> {
+                        Tr.t("语言 / Language"),
+                        Tr.t("环境自检")}, (d, which) -> {
                     if (which == 0) {
                         startActivity(new Intent(
                                 android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -2859,11 +2865,280 @@ public class MainActivity extends Activity {
                         pickBackup();
                     } else if (which == 4) {
                         showVoiceSettings();
-                    } else {
+                    } else if (which == 5) {
                         chooseLanguage();
+                    } else {
+                        showEnvironmentCheck();
                     }
                 })
                 .show();
+    }
+
+    // -- environment preflight -------------------------------------------------
+
+    private String appVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private String describeAgentError(String error) {
+        if ("pairing_lost".equals(error)) {
+            return Tr.t("配对失效");
+        }
+        if ("no_listener".equals(error)) {
+            return Tr.t("无线调试端口不可用");
+        }
+        return error == null ? "" : error;
+    }
+
+    /** The text of the environment dialog: what works and what does not. */
+    private String environmentSummary(JSONObject health, String healthError) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(Tr.t("版本：")).append(appVersionName())
+                .append(" · Android ").append(Build.VERSION.RELEASE)
+                .append(" · ").append(Build.MODEL);
+        boolean ready = AgentService.isReady();
+        sb.append("\n").append(Tr.t("本地 agent："))
+                .append(ready ? Tr.t("运行中") : Tr.t("未运行"));
+        String error = AgentService.lastError();
+        if (!ready && error != null && !error.isEmpty()) {
+            sb.append(" (").append(describeAgentError(error)).append(")");
+        }
+        sb.append("\n").append(Tr.t("心跳：")).append(beatLine());
+        sb.append("\n").append(Tr.t("无障碍："))
+                .append(accessibilityEnabled() ? Tr.t("已开启") : Tr.t("未开启"));
+        sb.append("\n").append(Tr.t("无线调试："))
+                .append(wirelessDebuggingEnabled() ? Tr.t("已开启") : Tr.t("未开启"));
+        sb.append("\n").append(Tr.t("配对身份："))
+                .append(hasIdentity() ? Tr.t("已保存") : Tr.t("缺失"));
+        sb.append("\n").append(Tr.t("模型密钥："))
+                .append(AgentConfig.hasKey(this) ? Tr.t("已配置") : Tr.t("未配置"));
+        String voice = VoiceServices.selected(this);
+        sb.append("\n").append(Tr.t("语音识别服务："))
+                .append(voice.isEmpty() ? Tr.t("未选择") : voice);
+        if (health != null) {
+            JSONObject device = health.optJSONObject("device");
+            boolean displayReady = device != null && device.optBoolean("ready", false);
+            sb.append("\n").append(Tr.t("服务端："))
+                    .append(health.optBoolean("labels", false) ? "labels" : "pixels only")
+                    .append(", maps=").append(health.optInt("maps", 0))
+                    .append(", display=").append(displayReady ? "ready" : "not ready");
+            JSONObject last = health.optJSONObject("last_task");
+            JSONArray timings = last != null ? last.optJSONArray("timings") : null;
+            if (timings != null && timings.length() > 0) {
+                long observe = 0, model = 0, action = 0;
+                for (int i = 0; i < timings.length(); i++) {
+                    JSONObject t = timings.optJSONObject(i);
+                    if (t != null) {
+                        observe += t.optLong("observe", 0);
+                        model += t.optLong("model", 0);
+                        action += t.optLong("action", 0);
+                    }
+                }
+                int n = timings.length();
+                sb.append("\n").append(Tr.t("最近任务耗时："))
+                        .append("observe=").append(observe / n)
+                        .append("ms, model=").append(model / n)
+                        .append("ms, action=").append(action / n)
+                        .append("ms");
+            }
+        } else {
+            sb.append("\n").append(Tr.t("服务端：")).append(Tr.t("无法连接"));
+            if (healthError != null && !healthError.isEmpty()) {
+                sb.append(" (").append(healthError).append(")");
+            }
+        }
+        if (!bootInfo.isEmpty()) {
+            sb.append("\n\n").append(bootInfo);
+        }
+        return sb.toString();
+    }
+
+    /** The same facts, as machine-readable data for the diagnostics file. */
+    private JSONObject environmentJson() throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("time", new java.util.Date().toString());
+        o.put("app_version", appVersionName());
+        o.put("android", Build.VERSION.RELEASE);
+        o.put("sdk", Build.VERSION.SDK_INT);
+        o.put("device", Build.MANUFACTURER + " " + Build.MODEL);
+        o.put("accessibility", accessibilityEnabled());
+        o.put("wireless_debugging", wirelessDebuggingEnabled());
+        o.put("pairing_identity", hasIdentity());
+        o.put("model_key", AgentConfig.hasKey(this));
+        o.put("speech_service", VoiceServices.selected(this));
+        o.put("agent_ready", AgentService.isReady());
+        o.put("agent_error", AgentService.lastError());
+        o.put("heartbeat_seconds", AgentHealth.beatSeconds(this));
+        o.put("boot", bootInfo);
+        return o;
+    }
+
+    /** Read the agent's health without blocking the UI, then show the dialog. */
+    private void showEnvironmentCheck() {
+        android.widget.Toast.makeText(this, Tr.t("正在检查环境…"),
+                android.widget.Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            JSONObject health = null;
+            String error = "";
+            try {
+                HttpURLConnection conn = connect("/health");
+                conn.setConnectTimeout(3000);
+                conn.setReadTimeout(4000);
+                health = new JSONObject(read(conn));
+            } catch (Throwable t) {
+                error = t.getClass().getSimpleName();
+            }
+            final JSONObject found = health;
+            final String why = error;
+            ui(() -> showEnvironmentDialog(found, why));
+        }).start();
+    }
+
+    private void showEnvironmentDialog(JSONObject health, String healthError) {
+        new AlertDialog.Builder(this)
+                .setTitle(Tr.t("环境自检"))
+                .setMessage(environmentSummary(health, healthError))
+                .setPositiveButton(Tr.t("一键修复"), (d, w) -> repairEnvironment())
+                .setNeutralButton(Tr.t("导出诊断"), (d, w) -> exportDiagnostics())
+                .setNegativeButton(Tr.t("关闭"), null)
+                .show();
+    }
+
+    private void exportDiagnostics() {
+        android.widget.Toast.makeText(this, Tr.t("正在导出诊断…"),
+                android.widget.Toast.LENGTH_SHORT).show();
+        JSONObject base;
+        try {
+            base = environmentJson();
+        } catch (Throwable t) {
+            alert(Tr.t("导出诊断失败：") + t);
+            return;
+        }
+        new Thread(() -> {
+            try {
+                JSONObject out = new JSONObject(base.toString());
+                try {
+                    HttpURLConnection conn = connect("/health");
+                    conn.setConnectTimeout(3000);
+                    conn.setReadTimeout(4000);
+                    out.put("health", new JSONObject(read(conn)));
+                } catch (Throwable t) {
+                    out.put("health_error",
+                            t.getClass().getSimpleName() + ": " + t.getMessage());
+                }
+                String name = Backup.exportJsonToDownloads(
+                        this, "PhoneGo-diagnostics", out.toString(2));
+                ui(() -> alert(Tr.t("诊断已保存到「下载」：") + name));
+            } catch (Throwable t) {
+                ui(() -> alert(Tr.t("导出诊断失败：") + t));
+            }
+        }).start();
+    }
+
+    /**
+     * Repair what can be repaired without the user: restore accessibility, then
+     * rebuild the virtual display (the fix for a garbled or stale screen), or
+     * start the agent / pairing flow when it is not running.
+     */
+    private void repairEnvironment() {
+        if (!currentTaskId.isEmpty() || !crawlId.isEmpty()) {
+            alert(Tr.t("有任务在运行，等它结束再修复。"));
+            return;
+        }
+        android.widget.Toast.makeText(this, Tr.t("正在修复环境…"),
+                android.widget.Toast.LENGTH_SHORT).show();
+        final boolean ready = AgentService.isReady();
+        new Thread(() -> {
+            String displayMessage = "";
+            boolean rebuilt = false;
+            if (ready) {
+                // A frozen interpreter cannot answer either call below; the
+                // old 「立即重连」 went through healAgent, which restarted the
+                // service when the heartbeat was stale. Keep that safeguard.
+                long beat = AgentHealth.beatSeconds(this);
+                if (beat > 120) {
+                    restartAgentService("fix now: heartbeat " + beat + "s old");
+                    return;
+                }
+                // A task started through the API is unknown to this Activity;
+                // currentTaskId is not enough. The agent's /health is the one
+                // view that includes every task and crawl.
+                boolean active = false;
+                try {
+                    HttpURLConnection conn = connect("/health");
+                    conn.setConnectTimeout(3000);
+                    conn.setReadTimeout(4000);
+                    active = new JSONObject(read(conn)).optBoolean("active", false);
+                } catch (Throwable ignored) {
+                    // If the check itself fails the agent is already in trouble;
+                    // rebuilding is still the best attempt.
+                }
+                if (active) {
+                    ui(() -> alert(Tr.t("有任务在运行，等它结束再修复。")));
+                    return;
+                }
+                if (Python.isStarted()) {
+                    try {
+                        PyObject ondevice = Python.getInstance().getModule("phoneagent.ondevice");
+                        ondevice.callAttr("ensure_accessibility");
+                    } catch (Throwable ignored) {
+                        // The rebuild below may still work; afterRepair checks
+                        // whether accessibility actually came back.
+                    }
+                    try {
+                        PyObject ondevice = Python.getInstance().getModule("phoneagent.ondevice");
+                        JSONObject recovery = new JSONObject(
+                                ondevice.callAttr("recover_json").toString());
+                        rebuilt = recovery.optBoolean("ok", false);
+                        displayMessage = recovery.optString("message", "");
+                    } catch (Throwable t) {
+                        displayMessage = Tr.t("修复失败：") + t;
+                    }
+                } else {
+                    displayMessage = Tr.t("Python 还没有就绪。");
+                }
+            }
+            final String raw = displayMessage;
+            final boolean ok = rebuilt;
+            ui(() -> afterRepair(ready, ok, raw));
+        }).start();
+    }
+
+    private void afterRepair(boolean wasReady, boolean rebuilt, String displayMessage) {
+        if (wasReady) {
+            if (rebuilt) {
+                String message = Tr.t("已重建虚拟屏。");
+                if (!accessibilityEnabled()) {
+                    message += "\n" + Tr.t(
+                            "无障碍仍未开启：请到「设置 → 无障碍」打开，否则 agent 只能用截图。");
+                }
+                alert(message);
+            } else {
+                alert(displayMessage.isEmpty() ? Tr.t("修复失败：") : displayMessage);
+            }
+            return;
+        }
+        if (!wirelessDebuggingEnabled()) {
+            new AlertDialog.Builder(this)
+                    .setTitle(Tr.t("无线调试已关闭"))
+                    .setMessage(Tr.t("无法自动修复：请打开开发者选项，打开无线调试后再试。"))
+                    .setPositiveButton(Tr.t("打开开发者选项"), (d, w) ->
+                            startActivity(new Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)))
+                    .setNegativeButton(Tr.t("关闭"), null)
+                    .show();
+            return;
+        }
+        String error = AgentService.lastError();
+        if ("pairing_lost".equals(error) || "no_listener".equals(error)) {
+            startPairingWatch();
+            return;
+        }
+        startAgentService();
     }
 
     /** Voice settings: which service the phone uses, and send-when-done. */
@@ -3489,11 +3764,8 @@ public class MainActivity extends Activity {
                         notifyNeedsYou(question);
                         append("PhoneGo", Tr.t("需要你回答：") + question);
                         statusText.setText(Tr.t("等待你的回答…"));
-                        // the send button is the reply channel, so it has to be
-                        // usable even though a task is running
-                        sendButton.setEnabled(true);
-                        sendButton.setAlpha(1f);
-                        input.setHint(Tr.t("回复 PhoneGo"));
+                        // the send button is the reply channel now
+                        updateComposer();
                     });
                 }
 
@@ -3513,6 +3785,8 @@ public class MainActivity extends Activity {
                         }
                     }
                     final String spend = spentLine(state.optJSONObject("usage"), replays);
+                    final int steerReceived = state.optInt("steer_received", 0);
+                    final int steerApplied = state.optInt("steer_applied", 0);
                     polling = false;
                     lastPollAt = System.currentTimeMillis();
                     boolean alreadyShown = id.equals(answeredTaskId);
@@ -3525,7 +3799,12 @@ public class MainActivity extends Activity {
                         // the terminal state, both took this branch, and the row
                         // stayed on "执行中… 已完成 N 步" with a Cancel button
                         // after the task had finished.
-                        ui(() -> setBusy(false));
+                        ui(() -> {
+                            if (id.equals(awaitingTaskId)) {
+                                awaitingTaskId = "";
+                            }
+                            setBusy(false);
+                        });
                         return;
                     }
                     // A task that ran on the user's own screen leaves its app
@@ -3536,11 +3815,17 @@ public class MainActivity extends Activity {
                         ui(this::returnToChat);
                     }
                     ui(() -> {
+                        if (id.equals(awaitingTaskId)) {
+                            awaitingTaskId = "";
+                        }
                         append("PhoneGo", stopped ? Tr.t("已取消")
                                 : (ok ? Tr.t("完成：") : (part ? Tr.t("部分完成：") : Tr.t("失败："))) + answer);
                         // what this instruction cost, right under its own answer
                         if (!spend.isEmpty()) {
                             note(spend);
+                        }
+                        if (steerReceived > steerApplied) {
+                            note(Tr.t("有补充指令没赶上任务结束。"));
                         }
                         setBusy(false);
                         // Flush the transcript now: the agent's hand-back can
@@ -3666,18 +3951,85 @@ public class MainActivity extends Activity {
                     out.write(body.toString().getBytes(StandardCharsets.UTF_8));
                 }
                 read(conn);
-                ui(() -> {
-                    sendButton.setEnabled(false);
-                    sendButton.setAlpha(0.45f);
-                    input.setHint(getString(R.string.hint));
-                });
+                ui(this::updateComposer);
             } catch (Exception e) {
                 ui(() -> append("PhoneGo", Tr.t("提交回答失败：") + e));
             }
         }).start();
     }
 
-    /** While a task runs the send button is off and the cancel button is on. */
+    /**
+     * The composer has three jobs: a new task, the answer to a question, or an
+     * addition to the task that is running. Keep its hint and button in step
+     * with which one is current.
+     */
+    private void updateComposer() {
+        if (sendButton == null || input == null) {
+            return;
+        }
+        // The send button stays usable while a task runs: while a question is
+        // open it submits the answer, otherwise it adds to the running task.
+        sendButton.setEnabled(true);
+        sendButton.setAlpha(1f);
+        if (!awaitingTaskId.isEmpty()) {
+            input.setHint(Tr.t("回复 PhoneGo"));
+        } else if (taskBusy && !currentTaskId.isEmpty()) {
+            input.setHint(Tr.t("给正在执行的任务补充…"));
+        } else {
+            input.setHint(getString(R.string.hint));
+        }
+    }
+
+    /** Add to a task that is already running, instead of starting a second one. */
+    private void steerTask(String id, String text) {
+        new Thread(() -> {
+            try {
+                HttpURLConnection conn = connect("/task/" + id + "/steer");
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(3000);
+                conn.setReadTimeout(15000);
+                conn.setRequestProperty("Content-Type", "application/json");
+                JSONObject body = new JSONObject().put("text", text);
+                try (OutputStream out = conn.getOutputStream()) {
+                    out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                int code = conn.getResponseCode();
+                String raw = read(conn);
+                if (code == 200) {
+                    ui(() -> append("PhoneGo",
+                            Tr.t("已补充到正在执行的任务，下一步生效。")));
+                    return;
+                }
+                String why = "";
+                try {
+                    why = new JSONObject(raw).optString("error", "");
+                } catch (Throwable ignored) {
+                    // not JSON; fall back to the code
+                }
+                final String reason = why;
+                ui(() -> {
+                    if ("task_finished".equals(reason)) {
+                        append("PhoneGo", Tr.t("这条消息没送到：任务已经结束。"));
+                    } else if ("task_waiting".equals(reason)) {
+                        append("PhoneGo", Tr.t(
+                                "这条消息没送到：PhoneGo 正在等你回答问题，请直接回复。"));
+                    } else if ("task_cancelling".equals(reason)) {
+                        append("PhoneGo", Tr.t("这条消息没送到：任务正在取消。"));
+                    } else if ("too_many_steering_messages".equals(reason)) {
+                        append("PhoneGo", Tr.t(
+                                "同时补充的消息太多了，等下一步生效后再发。"));
+                    } else {
+                        append("PhoneGo", Tr.t("补充失败：")
+                                + (reason.isEmpty() ? "HTTP " + code : reason));
+                    }
+                });
+            } catch (Exception e) {
+                ui(() -> append("PhoneGo", Tr.t("补充失败：") + e));
+            }
+        }).start();
+    }
+
     /**
      * Show the last picture the agent published, even if this app did not
      * start the task (a task can come from the API, or from before a restart).
@@ -4092,6 +4444,7 @@ public class MainActivity extends Activity {
 
     private void setBusyOnMain(boolean busy) {
         assertMain("setBusyOnMain");
+        taskBusy = busy;
         if (!busy) {
             hideThinking();
         }
@@ -4100,7 +4453,7 @@ public class MainActivity extends Activity {
         }
         statusRow.setVisibility(busy ? View.VISIBLE : View.GONE);
         statusText.setText(getString(R.string.running));
-        sendButton.setEnabled(!busy);
+        updateComposer();
     }
 
 

@@ -46,6 +46,7 @@ from .prompts import (
     SEE_IT_FIRST_NOTICE,
     PULL_NOTICE,
     LOOP_NOTICE,
+    STEERING_NOTICE,
     SCROLL_NOTICE,
     STALE_SCREEN_NOTICE,
     FINAL_TURN_NOTICE,
@@ -504,6 +505,9 @@ class TaskResult:
     rounds: int = 0
     used_op: str = ""
     steps: list[Step] = field(default_factory=list)
+    #: Per-round wall-clock split (observe / model / action), in milliseconds.
+    #: Additive and cheap to keep; "why is a task slow?" was guesswork before.
+    timings: list = field(default_factory=list)
 
     def summary(self) -> str:
         head = "ok" if self.ok else "failed"
@@ -532,12 +536,17 @@ class PhoneAgent:
         cancel: Optional[Callable[[], bool]] = None,
         ask: Optional[Callable[[str], Optional[str]]] = None,
         memory=None,
+        #: Called between rounds; returns messages the user added to the task
+        #: while the agent was working (see the /steer endpoint).
+        steer: Optional[Callable[[], list[str]]] = None,
     ) -> None:
         self.device = device
         #: Checked between rounds so a running task can be stopped.
         self.cancel = cancel
         #: Asks the user something and blocks for the reply (handover).
         self.ask = ask
+        #: Drains user steering messages; empty when the caller has none.
+        self.steer = steer
         self.user_reply = ""
         #: MemoryStore, if the caller keeps one; injected as a fixed prefix.
         self.memory = memory
@@ -673,6 +682,8 @@ class PhoneAgent:
             self.steps = []
         else:
             self.steps.clear()
+        self.timings = []
+        self._stuck_asked = False
         self._refusal_nudged = False
 
         if self.cancelled():
@@ -1282,6 +1293,7 @@ class PhoneAgent:
                 log=self.log,
                 sleep=self.sleep,
                 known_apps=self.known_apps,
+                steer=self.steer,
             )
             sub._depth = self._depth + 1
             sub._current_app_hint = app
@@ -1612,14 +1624,17 @@ class PhoneAgent:
             if getattr(self, "_stalled", False):
                 return self._stall_result(round_no)
             self._touch()
+            round_start = time.monotonic()
             rerouted = self._reroute_for_foreground(task)
             if rerouted is not None and rerouted.ok:
                 return rerouted
+            observe_start = time.monotonic()
             try:
                 xml = self.device.dump_ui()
                 png = self.device.screenshot()
             except DeviceError as exc:
                 return self._result(False, "", f"device error: {exc}", round_no)
+            observe_ms = (time.monotonic() - observe_start) * 1000
 
             # A pull moves the task between displays, and the accessibility tree
             # is empty for a moment afterwards. Feeding that to the model reads
@@ -1786,6 +1801,34 @@ class PhoneAgent:
                     self.actions.clear()
                     self.log(f"[agent] repeated action ({repeated}); nudging once")
                 else:
+                    ask = getattr(self, "ask", None)
+                    if ask is not None and not getattr(self, "_stuck_asked", False):
+                        self._stuck_asked = True
+                        question = (
+                            f"连续 {self.config.loop_threshold} 次做了同一个动作（{repeated}），"
+                            "屏幕没有变化，可能卡住了。\n"
+                            "直接回复下一步该怎么做（例如「返回上一页」）；"
+                            "回复「停止」结束这条任务。"
+                        )
+                        try:
+                            self._save_checkpoint(self._task_text, "waiting", round_no,
+                                                  question="卡住了，等你给下一步指示")
+                        except Exception:  # noqa: BLE001 - the question still stands
+                            pass
+                        self.log("[agent] repeated action; asking the user")
+                        reply = self._ask_while_keeping_alive(ask, question)
+                        if reply and not self._stop_requested(reply):
+                            self.history.append(f"用户提示：{reply.strip()}")
+                            self.actions.clear()
+                            # The model is about to try a new approach; do not
+                            # let the old stale streak end the round before it
+                            # gets that chance.
+                            stale_rounds = 0
+                            stale_nudged = False
+                            waits_in_a_row = 0
+                            pending_notice = LOOP_NOTICE + f"\n用户说：{reply.strip()}"
+                            self.log(f"[agent] user guidance ({len(reply.strip())} chars)")
+                            continue
                     return self._result(
                         False,
                         f"连续 {self.config.loop_threshold} 次做了同一个动作（{repeated}），"
@@ -1852,6 +1895,29 @@ class PhoneAgent:
                 pending_notice = STALE_SCREEN_NOTICE
                 stale_rounds = self.config.no_new_data_limit - 1
             elif stale_rounds >= self.config.no_new_data_limit:
+                ask = getattr(self, "ask", None)
+                if ask is not None and not getattr(self, "_stuck_asked", False):
+                    self._stuck_asked = True
+                    question = (
+                        f"界面连续 {stale_rounds} 次没有变化，可能卡住了。\n"
+                        "直接回复下一步该怎么做（例如「返回上一页」）；"
+                        "回复「停止」结束这条任务。"
+                    )
+                    try:
+                        self._save_checkpoint(self._task_text, "waiting", round_no,
+                                              question="页面没有变化，等你给下一步指示")
+                    except Exception:  # noqa: BLE001 - the question still stands
+                        pass
+                    self.log("[agent] screen stale; asking the user")
+                    reply = self._ask_while_keeping_alive(ask, question)
+                    if reply and not self._stop_requested(reply):
+                        self.history.append(f"用户提示：{reply.strip()}")
+                        self.actions.clear()
+                        stale_rounds = 0
+                        stale_nudged = False
+                        pending_notice = STALE_SCREEN_NOTICE + f"\n用户说：{reply.strip()}"
+                        self.log(f"[agent] user guidance ({len(reply.strip())} chars)")
+                        continue
                 missing = f"界面连续 {stale_rounds} 次没有变化，就停在这里了。"
                 achieved = self._achieved()
                 return self._result(
@@ -1882,6 +1948,7 @@ class PhoneAgent:
                     round_no,
                 )
 
+            steering = self._take_steering()
             notice = pending_notice or self._loop_notice(round_no, noticed)
             if (not notice and getattr(self, "_stay_unlocked", False) is False
                     and getattr(self, "_current_app_hint", "") and round_no >= 10):
@@ -1898,6 +1965,10 @@ class PhoneAgent:
             final_turn = round_no == self.config.max_rounds
             if final_turn:
                 notice = FINAL_TURN_NOTICE
+            if steering:
+                # Do not overwrite a loop/stale/final notice: the new instruction
+                # has to survive alongside it.
+                notice = (notice + "\n\n" + steering).strip() if notice else steering
 
             hint, app_name = self._screen_hint(xml)
             # Set-of-Mark: number what can be tapped and let the model answer
@@ -1919,6 +1990,7 @@ class PhoneAgent:
             choose = getattr(self.llm, "choose", None)
             call = None
             reply = ""
+            model_start = time.monotonic()
             try:
                 if choose is not None:
                     offered = action_tools(self.config.include_ui_text,
@@ -1964,6 +2036,7 @@ class PhoneAgent:
                     return self._result(False, "", f"llm_error: {exc}", round_no)
                 continue
             llm_errors = 0
+            model_ms = (time.monotonic() - model_start) * 1000
 
             if call is not None:
                 self.log(f"[agent] tool_call {call.name} {call.arguments}")
@@ -2011,6 +2084,7 @@ class PhoneAgent:
                 self.log(f"[agent] finish args={args!r} reply={reply[:200]!r}")
                 answer = answer.strip().strip("`'\"")
                 self.steps.append(Step(round_no, "finish", answer, "finish"))
+                self._record_timing(round_no, round_start, observe_ms, model_ms, 0.0)
                 return self._result(True, answer, "finish", round_no)
 
             # The model took 3-5 s to answer; the app can have moved to the
@@ -2021,10 +2095,15 @@ class PhoneAgent:
                     pending_notice = PULL_NOTICE
                 continue
             self._round_no = round_no
+            action_start = time.monotonic()
             ok = self._execute_action(name, args)
             if getattr(self, "_pending_result", None) is not None:
                 pending = self._pending_result
                 self._pending_result = None
+                self._record_timing(
+                    round_no, round_start, observe_ms, model_ms,
+                    (time.monotonic() - action_start) * 1000,
+                )
                 return pending
             self._touch()
             if name in self.SCREEN_CHANGING:
@@ -2045,6 +2124,7 @@ class PhoneAgent:
                 if self._check_escape(round_no):
                     if getattr(self, "_last_escape", "") == "pull":
                         pending_notice = PULL_NOTICE
+            action_ms = (time.monotonic() - action_start) * 1000
             last_action = name
             self._compact_history()
             # Written here, not at the top of the round: the point of a
@@ -2094,6 +2174,7 @@ class PhoneAgent:
             call = f"{name}({', '.join(map(str, args))})"
             self.history.append(f"{call} -> {'ok' if ok else 'failed'}")
             self._remember_step(call, ok, name, args)
+            self._record_timing(round_no, round_start, observe_ms, model_ms, action_ms)
 
         # Running out of steps is not the same as failing: often the screen is
         # already where the user wanted it. Say what is on it instead of handing
@@ -2277,6 +2358,40 @@ class PhoneAgent:
         if names <= set(self.SCREENLESS_ACTIONS):
             return False
         return unchanged and len(set(recent)) == 1
+
+    def _record_timing(self, round_no, round_start, observe_ms, model_ms,
+                       action_ms: float) -> None:
+        """Keep one timing record per completed round.
+
+        The app and the diagnostics export read these to answer "where did the
+        minute go?" -- observation, the model call, or the action + settle.
+        """
+        timings = getattr(self, "timings", None)
+        if timings is None:
+            self.timings = timings = []
+        timings.append({
+            "round": int(round_no),
+            "observe": round(float(observe_ms)),
+            "model": round(float(model_ms)),
+            "action": round(float(action_ms)),
+            "total": round((time.monotonic() - round_start) * 1000),
+        })
+
+    @staticmethod
+    def _stop_requested(reply: Optional[str]) -> bool:
+        """The user answered a "I may be stuck" question with a stop.
+
+        Only a whole reply counts. "取消这个弹窗" is an instruction to the agent,
+        not a request to end the task, and substring matching made it one.
+        """
+        lowered = (reply or "").strip().lower()
+        cleaned = re.sub(r"[\s。.!！?？,，;；:：~～\"'“”‘’]+", "", lowered)
+        return cleaned in {
+            "停止", "停", "停下", "停止吧", "停止任务", "停止这条任务",
+            "取消", "取消任务", "结束", "结束任务", "结束这条任务",
+            "算了", "算了吧", "不用了", "别试了", "不做了", "不用继续",
+            "stop", "cancel", "abort", "quit",
+        }
 
     @staticmethod
     def _today_line() -> str:
@@ -3192,6 +3307,28 @@ class PhoneAgent:
         finally:
             stop.set()
 
+    def _take_steering(self) -> str:
+        """Collect messages the user added while the task was running."""
+        if self.steer is None:
+            return ""
+        try:
+            messages = self.steer() or []
+        except Exception as exc:  # noqa: BLE001 - a lost hint is not the task
+            self.log(f"[agent] steering callback failed: {exc}")
+            return ""
+        notes = []
+        for message in messages:
+            text = str(message or "").strip()
+            if not text:
+                continue
+            self.history.append(f"用户在你执行期间补充：{text}")
+            notes.append(text)
+            self.log(f"[agent] user steering: {text[:80]}")
+        if not notes:
+            return ""
+        self._touch()
+        return STEERING_NOTICE + "\n" + "\n".join(f"- {note}" for note in notes)
+
     def _challenged(self, round_no: int, allow_resume: bool = True):
         """Hand the app to the user; resume if they say they are done.
 
@@ -4076,6 +4213,7 @@ class PhoneAgent:
             rounds=rounds,
             used_op=used_op or self._used_op,
             steps=list(self.steps),
+            timings=list(getattr(self, "timings", [])),
         )
 
 

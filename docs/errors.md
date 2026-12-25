@@ -72,6 +72,11 @@ socket no longer fails the task.
 if the message still appears, it says so in the same line. Then: make sure
 wireless debugging is on, restart the app from Recents, and if it persists,
 re-pair (see §2).
+Or open **Settings → Diagnostics** (or long-press **Settings → Environment
+check**): one panel shows the accessibility service, wireless debugging,
+pairing identity, model key, speech service and display health, with **Fix
+now** (reconnect / rebuild the display, restore accessibility) and **Export
+diagnostics** for a bug report.
 
 ### `等待本地 agent 就绪…`
 **Means** normal for the first 20–30 seconds after a start: the display is being

@@ -614,6 +614,16 @@ repeat it. Pick one of these instead:
 
 Say what you will do differently, then do it."""
 
+#: The user typed something while the task was running. It is an addition to
+#: the instruction, not a new task; it has to reach the very next model call.
+STEERING_NOTICE = """## Notice
+The user sent a new instruction while you were working; it is quoted below and
+also appears in the history. Treat it as the latest requirement for this task:
+if it changes the goal or the constraints, follow the new instruction and stop
+doing whatever it contradicts. Otherwise keep making progress towards the task.
+Do not finish just to acknowledge it; finish only when the task is actually
+done (or the new instruction says to stop)."""
+
 #: Sent once when the model answers a question with "I cannot see that". The
 #: display it works on has no status bar, so the fix is to open the page that
 #: shows the answer -- not to look harder at the current one.

@@ -62,6 +62,71 @@ def test_a_dead_device_is_rebuilt_before_the_task_runs(monkeypatch):
     assert TASKS[tid]["state"] in ("done", "failed")
 
 
+def test_a_dead_display_is_rebuilt_before_the_task_runs():
+    """A live adb socket with a dead display is not a usable device.
+
+    The helper dies with its adb shell session; its display id stays in the
+    object, and launching an app with it re-homes that app onto the user's own
+    screen. The crawl path checked this already; the task path did not.
+    """
+    from phoneagent.server import CANCEL, PENDING, TASKS, AUTONOMOUS, ServerConfig, _run
+    import threading
+
+    class Device:
+        def __init__(self, alive):
+            self.display = alive
+
+        def shell(self, command):
+            return "ok"
+
+        def display_alive(self):
+            return self.display
+
+        def screenshot(self, path=None):
+            return b""
+
+        def dump_ui(self):
+            return "<hierarchy/>"
+
+        def start(self, **kwargs):
+            return 3
+
+        @property
+        def display_id(self):
+            return 3
+
+        def is_ready(self):
+            return True
+
+    dead = Device(alive=False)
+    alive = Device(alive=True)
+    state = {"recovered": 0}
+
+    def recover():
+        state["recovered"] += 1
+        return "rebuilt"
+
+    devices = iter([dead, alive])
+    config = ServerConfig(
+        device_factory=lambda: next(devices),
+        llm_factory=lambda: None,
+        recover=recover,
+        map_paths=[],
+        memory_path="",
+    )
+
+    tid = "deaddisplay"
+    CANCEL[tid] = threading.Event()
+    PENDING[tid] = {"question": "", "answer": None, "event": threading.Event()}
+    AUTONOMOUS[tid] = False
+    TASKS[tid] = {"state": "queued", "steps": [], "answer": "", "frame": ""}
+
+    _run(tid, "打开设置", config)
+
+    assert state["recovered"] == 1
+    assert TASKS[tid]["state"] in ("done", "failed")
+
+
 def test_the_map_list_skips_redacted_copies_and_keeps_the_newest(tmp_path):
     from phoneagent.server import ServerConfig, _scan_maps
 

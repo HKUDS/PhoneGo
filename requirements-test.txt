@@ -1,0 +1,8 @@
+# Minimal environment for the Python test suite (and for CI).
+# The App's own Python dependencies are pinned in
+# android-app/app/build.gradle.kts; this file is only about running pytest.
+pytest==7.4.0
+PyYAML==6.0.3
+requests==2.32.4
+cryptography==41.0.3
+flask==3.0.3

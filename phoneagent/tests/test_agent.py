@@ -23,9 +23,10 @@ MAP = REPO / "phonecli_android" / "app_maps" / "calendar_android.yaml"
 
 def _agent(device, llm, **cfg):
     ask = cfg.pop("ask", None)
+    steer = cfg.pop("steer", None)
     config = AgentConfig(max_rounds=cfg.pop("max_rounds", 6), **cfg)
     return PhoneAgent(device, [AppMap(MAP)], llm, config=config,
-                      sleep=lambda _s: None, ask=ask)
+                      sleep=lambda _s: None, ask=ask, steer=steer)
 
 
 def _first_op(app_map, op_type):
@@ -156,6 +157,23 @@ def test_vlm_loop_executes_tap_then_finish():
     assert [s.action for s in result.steps if s.kind == "vlm"] == ["tap"]
 
 
+def test_vlm_rounds_record_timings():
+    """Every completed round carries where its time went, for diagnostics."""
+    device = MockDevice(DeviceInfo("android", 1000, 2000))
+    llm = MockLLM(
+        text_responses=["NEED_VLM: complex"],
+        vision_responses=["Action: tap(0.25, 0.5)", 'Action: finish("done")'],
+    )
+    result = _agent(device, llm).run("tap something")
+
+    assert result.ok
+    assert len(result.timings) >= 2
+    for entry in result.timings:
+        assert {"round", "observe", "model", "action", "total"} <= set(entry)
+        assert entry["total"] >= entry["observe"]
+    assert result.timings[0]["action"] >= 0
+
+
 def test_loop_detection_aborts():
     device = MockDevice()
     llm = MockLLM(
@@ -172,6 +190,107 @@ def test_loop_detection_aborts():
     # next round ends it.
     assert result.rounds == 7
     assert [s.action for s in result.steps].count("tap") == 6
+
+
+def test_loop_asks_the_user_before_giving_up():
+    """A stuck run is the user's to redirect while they are in the chat."""
+    device = MockDevice()
+    asked: list[str] = []
+
+    def ask(question: str) -> str:
+        asked.append(question)
+        return "换一种办法"
+
+    llm = MockLLM(
+        text_responses=["NEED_VLM: complex"],
+        vision_responses=["Action: tap(0.5, 0.5)"] * 6 + ['Action: finish("done")'],
+    )
+    result = _agent(device, llm, loop_threshold=3, max_rounds=20, ask=ask).run("stuck task")
+
+    assert result.ok
+    assert len(asked) == 1
+    assert "同一个动作" in asked[0]
+    assert "回复「停止」" in asked[0]
+
+
+def test_loop_user_can_stop():
+    device = MockDevice()
+    asked: list[str] = []
+
+    def ask(question: str) -> str:
+        asked.append(question)
+        return "停止"
+
+    llm = MockLLM(
+        text_responses=["NEED_VLM: complex"],
+        vision_responses=["Action: tap(0.5, 0.5)"] * 6,
+    )
+    result = _agent(device, llm, loop_threshold=3, max_rounds=20, ask=ask).run("stuck task")
+
+    assert not result.ok
+    assert result.reason == "loop"
+    assert len(asked) == 1
+
+
+def test_a_guidance_reply_that_mentions_cancelling_is_not_a_stop():
+    """'取消这个弹窗' tells the agent what to do; it is not 'end the task'."""
+    device = MockDevice()
+
+    def ask(question: str) -> str:
+        return "取消这个弹窗"
+
+    llm = MockLLM(
+        text_responses=["NEED_VLM: complex"],
+        vision_responses=["Action: tap(0.5, 0.5)"] * 6 + ['Action: finish("done")'],
+    )
+    result = _agent(device, llm, loop_threshold=3, max_rounds=20, ask=ask).run("stuck task")
+
+    assert result.ok
+    assert result.reason == "finish"
+
+
+def test_a_stale_screen_also_asks_the_user():
+    """The stale branch has its own ask path; exercise it too."""
+    device = MockDevice()
+    asked: list[str] = []
+
+    def ask(question: str) -> str:
+        asked.append(question)
+        return "换个做法"
+
+    llm = MockLLM(
+        text_responses=["NEED_VLM: complex"],
+        vision_responses=[f"Action: tap(0.{i}, 0.5)" for i in range(1, 6)]
+        + ['Action: finish("done")'],
+    )
+    result = _agent(
+        device, llm, loop_threshold=99, no_new_data_limit=2, max_rounds=20, ask=ask
+    ).run("stuck task")
+
+    assert result.ok
+    assert len(asked) == 1
+    assert "界面连续" in asked[0]
+
+
+def test_user_steering_reaches_the_next_model_call():
+    """A message sent mid-task is in the very next prompt, not only in history."""
+    device = MockDevice(DeviceInfo("android", 1000, 2000))
+    llm = MockLLM(
+        text_responses=["NEED_VLM: tap it"],
+        vision_responses=["Action: tap(0.25, 0.5)", 'Action: finish("done")'],
+    )
+    batches = [[], ["别点那里，改点右下角"]]
+
+    def steer():
+        return batches.pop(0) if batches else []
+
+    result = _agent(device, llm, steer=steer).run("tap something")
+
+    assert result.ok
+    prompts = [user for _system, user in llm.vision_calls()]
+    assert "别点那里，改点右下角" not in prompts[0]
+    assert "别点那里，改点右下角" in prompts[1]
+    assert "The user sent a new instruction" in prompts[1]
 
 
 def test_max_rounds_exhausted():

@@ -8,6 +8,8 @@
 
     POST /task          {"text": "打开蓝牙设置"}  -> {"id": "..."}
     GET  /task/<id>     -> {"state", "steps", "answer", "frame"}
+    POST /task/<id>/steer {"text": "也看一下价格"} -> {"ok": true, "queued": 1}
+    GET  /health        -> {"ok", "labels", "device", "active", ...}
 
 The device is whatever the caller injects, so the same HTTP surface works both
 ways: a host shell over ``adb``, or the app's own adbd connection. Tasks are
@@ -40,6 +42,8 @@ TASKS: dict[str, dict] = {}
 CANCEL: dict[str, threading.Event] = {}
 #: Per-task handover slot: the question the agent asked and the reply it waits for.
 PENDING: dict[str, dict] = {}
+#: Steering messages for running tasks, drained by the agent between rounds.
+STEERING: dict[str, list[str]] = {}
 LOCK = threading.Lock()
 #: One agent at a time: they would otherwise share the virtual display.
 RUN_LOCK = threading.Lock()
@@ -283,6 +287,23 @@ def _ask(task_id: str, question: str, timeout: float) -> Optional[str]:
     return slot["answer"]
 
 
+def _take_steering(task_id: str) -> list[str]:
+    """Hand the agent every message the user added since its last round.
+
+    Delivery is counted on the task record so the app can tell the difference
+    between "added" and "the task ended before the agent could read it".
+    """
+    with LOCK:
+        messages = STEERING.pop(task_id, [])
+        if messages:
+            record = TASKS.get(task_id)
+            if record is not None:
+                record["steer_applied"] = (
+                    int(record.get("steer_applied") or 0) + len(messages)
+                )
+        return messages
+
+
 def _better_map(path, candidate, previous_path, previous) -> bool:
     """Which map should represent a package.
 
@@ -341,6 +362,12 @@ def _run(task_id: str, text: str, config: ServerConfig,
         if config.recover is not None:
             try:
                 device.shell("echo ok")
+                # A live socket is not enough: the helper (and with it the
+                # display) dies when the shell session that started it goes
+                # away. Launching without this check silently re-homes the app
+                # onto the user's own screen.
+                if hasattr(device, "display_alive") and not device.display_alive():
+                    raise OSError("display is gone")
             except Exception as exc:  # noqa: BLE001 - any failure means dead
                 print(f"[server] device connection is down ({exc}); rebuilding")
                 recovery = None
@@ -464,6 +491,7 @@ def _run(task_id: str, text: str, config: ServerConfig,
                 llm,
                 cancel=cancel_event.is_set,
                 ask=lambda q: _ask(task_id, q, config.ask_timeout),
+                steer=lambda: _take_steering(task_id),
                 memory=memory,
                 known_apps=config.known_apps,
                 log=lambda *parts: print("[agent]", *parts),
@@ -584,6 +612,7 @@ def _run(task_id: str, text: str, config: ServerConfig,
                 state="cancelled" if cancelled else outcome_state,
                 answer="已取消" if cancelled else (result.answer or result.reason),
                 steps=[_step_dict(step) for step in result.steps],
+                timings=list(getattr(result, "timings", []) or []),
             )
         except Exception as exc:  # noqa: BLE001 - surfaced to the app
             # The answer only carries the message; without the stack a failure
@@ -630,6 +659,7 @@ def _run(task_id: str, text: str, config: ServerConfig,
             usage_mod.clear_context()
             CANCEL.pop(task_id, None)
             PENDING.pop(task_id, None)
+            STEERING.pop(task_id, None)
             AUTONOMOUS.pop(task_id, None)
             SHELL_MODE.pop(task_id, None)
             MAPS_MODE.pop(task_id, None)
@@ -1333,6 +1363,36 @@ class Handler(BaseHTTPRequestHandler):
             flag.set()
             _update(parts[1], state="cancelling")
             return self._send(200, {"ok": True})
+        if len(parts) == 3 and parts[0] == "task" and parts[2] == "steer":
+            # The user is adding to a task that is still going. It is an
+            # instruction, not an answer: "waiting" must go through /answer, and
+            # a task that is finishing/cancelling has nowhere to put it.
+            length = int(self.headers.get("Content-Length", 0) or 0)
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                return self._send(400, {"error": "bad json"})
+            text = str(body.get("text", "")).strip()
+            if not text:
+                return self._send(400, {"error": "empty steering text"})
+            with LOCK:
+                task = TASKS.get(parts[1])
+                if task is None:
+                    return self._send(404, {"error": "unknown task"})
+                state = task.get("state", "")
+                if state == "waiting":
+                    return self._send(409, {"error": "task_waiting"})
+                if state == "cancelling":
+                    return self._send(409, {"error": "task_cancelling"})
+                if state not in ("queued", "running"):
+                    return self._send(409, {"error": "task_finished"})
+                queue = STEERING.setdefault(parts[1], [])
+                if len(queue) >= 20:
+                    return self._send(429, {"error": "too_many_steering_messages"})
+                queue.append(text)
+                task["steer_received"] = int(task.get("steer_received") or 0) + 1
+                queued = len(queue)
+            return self._send(200, {"ok": True, "queued": queued})
         if len(parts) == 3 and parts[0] == "task" and parts[2] == "answer":
             slot = PENDING.get(parts[1])
             if slot is None:
@@ -1395,7 +1455,8 @@ class Handler(BaseHTTPRequestHandler):
         CANCEL[task_id] = threading.Event()
         PENDING[task_id] = {"question": "", "answer": None, "event": threading.Event()}
         print(f"[server] task {task_id}: {text[:60]}")
-        _update(task_id, state="queued", steps=[], answer="", frame="")
+        _update(task_id, state="queued", steps=[], answer="", frame="",
+                steer_received=0, steer_applied=0)
         config = self.server.config  # type: ignore[attr-defined]
         hands_off = bool(body.get("display") == 0) if "display" in body else False
         if hands_off and config.hands_off_factory is None:
@@ -1409,6 +1470,73 @@ class Handler(BaseHTTPRequestHandler):
     def _get(self):
         path, _, query = self.path.partition("?")
         parts = path.strip("/").split("/")
+        if parts == ["health"]:
+            # A cheap, content-free snapshot for the app's preflight and for
+            # diagnostics. Device liveness is only probed while idle: adb is a
+            # single channel and a second writer mid-task corrupts the stream.
+            config = self.server.config  # type: ignore[attr-defined]
+            with LOCK:
+                # "cancelling" is not finished: the agent blocks on the
+                # model/network call and still owns adb. Treat everything that
+                # is not terminal as active, not just running/waiting/queued.
+                active = (
+                    any(
+                        t.get("state", "") not in ("done", "partial", "failed", "cancelled")
+                        for t in TASKS.values()
+                    )
+                    or any(
+                        c.get("state", "") not in ("done", "failed")
+                        for c in CRAWLS.values()
+                    )
+                    or any(
+                        b.get("state", "") not in ("done", "failed")
+                        for b in BENCHES.values()
+                    )
+                )
+                last = None
+                for task_id, task in TASKS.items():
+                    if task.get("state") in ("done", "partial", "failed", "cancelled"):
+                        last = (task_id, task)
+                task_count = len(TASKS)
+            info = {
+                "ok": True,
+                "labels": bool(config.include_ui_text),
+                "maps": len(config.map_paths),
+                "max_rounds": config.max_rounds,
+                "active": active,
+                "tasks": task_count,
+                "token_required": bool(config.token),
+            }
+            device = None
+            try:
+                device = config.device_factory() if config.device_factory else None
+            except Exception as exc:  # noqa: BLE001 - report, never fail health
+                info["device_error"] = f"{type(exc).__name__}: {exc}"
+            if device is not None:
+                try:
+                    ready = bool(device.is_ready())
+                except Exception:  # noqa: BLE001
+                    ready = False
+                alive = None
+                if not active and hasattr(device, "display_alive"):
+                    try:
+                        alive = bool(device.display_alive())
+                    except Exception:  # noqa: BLE001
+                        alive = False
+                info["device"] = {
+                    "ready": ready,
+                    "alive": alive,
+                    "display_id": getattr(device, "display_id", None),
+                }
+            else:
+                info["device"] = {"ready": False, "alive": None, "display_id": None}
+            if last is not None:
+                info["last_task"] = {
+                    "id": last[0],
+                    "state": last[1].get("state", ""),
+                    "timings": last[1].get("timings") or [],
+                }
+            return self._send(200, info)
         if parts == ["web"]:
             # Debug surface for the page the app hosts: text, links, title.
             from .web import WebPage
@@ -1653,6 +1781,7 @@ class Handler(BaseHTTPRequestHandler):
                         "state": task.get("state", ""),
                         "question": task.get("question", ""),
                         "answer": task.get("answer", ""),
+                        "timings": task.get("timings") or [],
                     }
                     for task_id, task in TASKS.items()
                 }

@@ -76,6 +76,40 @@ final class Backup {
         return name;
     }
 
+    /**
+     * A diagnostics JSON file in Downloads.
+     *
+     * Deliberately separate from the backup: the backup contains the API key,
+     * while this is the file a user may paste into an issue. It carries the
+     * environment and the agent's /health snapshot (task timings, never task
+     * text or keys).
+     */
+    static String exportJsonToDownloads(Context context, String prefix, String json)
+            throws IOException {
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date());
+        String name = prefix + "-" + stamp + ".json";
+
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+        }
+        ContentResolver resolver = context.getContentResolver();
+        Uri target = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        if (target == null) {
+            throw new IOException("cannot create the diagnostics file in Downloads");
+        }
+        try (OutputStream out = resolver.openOutputStream(target)) {
+            if (out == null) {
+                throw new IOException("cannot open the diagnostics file");
+            }
+            out.write(json.getBytes(StandardCharsets.UTF_8));
+        }
+        Log.i(TAG, "exported " + name + " (" + json.length() + " chars)");
+        return name;
+    }
+
     private static byte[] buildZip(Context context) throws IOException {
         File dir = context.getFilesDir();
         java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();

@@ -35,7 +35,8 @@ first — this page assumes the app is paired and has a model key.
 | **⚡ Auto / 👁 Vision** | which mode the next task uses |
 
 During a task a status line appears above the input — *Working… 12 steps* — with
-**Cancel** next to it.
+**Cancel** next to it. You can also add to a running task from the input: the
+agent reads it at its next step; **Cancel** is still the stop button.
 
 ---
 
@@ -174,7 +175,7 @@ the rest folded away.
 | **Test connection** | one cheap call; reports `✅ Works:` or the error. Saving runs it for you |
 | **Advanced** (closed) | **model**, **api base** (which protocol is spoken: `…/v1` is OpenAI-style, `…/anthropic` is Anthropic-style), **vision model** (empty = the same model looks at screenshots), **max steps per task** (default 35) |
 | **Never ask me about money** | off by default. When on, steps that pay or order run without asking; it also skips the confirmation on shell commands that change the phone. Turning it on asks once |
-| **Diagnostics** | the runtime: Python version, display id, heartbeat age, and a reconnect button |
+| **Diagnostics** | an environment check: local agent, heartbeat, accessibility, wireless debugging, pairing identity, model key, speech service, display health; **Fix now** restores accessibility and rebuilds the display, and **Export diagnostics** writes a JSON file to Download (no task content or keys) |
 | **Pair wireless debugging** | run the pairing flow again |
 | **Save / Cancel** | saving restarts the local agent; a running task is unaffected |
 
@@ -192,6 +193,7 @@ Hold the Settings chip for the system pages:
 | **Import backup** | restores that zip and restarts the agent; use it after a reinstall or on a new phone |
 | **Voice input** | the speech recognition service in use, the *Send automatically when done* switch, and a shortcut to the system voice settings |
 | **Language** | Follow system · 中文 · English |
+| **Environment check** | the same panel as Diagnostics: statuses, Fix now, and the diagnostics export |
 
 ---
 
