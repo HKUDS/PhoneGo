@@ -97,3 +97,102 @@ def test_routes_reject_unsafe_input_when_authorised(helper):
     assert injected.status_code == 400
     bad_avd = client.post("/start", json={"avd_name": "-rf"}, headers=headers)
     assert bad_avd.status_code == 400
+
+
+def _load_setting_adb_queries(rel_path):
+    import re
+
+    path = os.path.join(ROOT, rel_path)
+    with open(path, encoding="utf-8") as fh:
+        return [m.strip() for m in re.findall(r"^\s*adb_query:\s*(.+)$", fh.read(), flags=re.MULTILINE)]
+
+
+def _load_docker_utils(rel_path, module_name):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(module_name, os.path.join(ROOT, rel_path))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize(
+    "utils_path,yaml_path",
+    [
+        ("evaluation/docker_utils.py", "evaluation/config/setting.yaml"),
+        ("phonecli_android/evaluation/docker_utils.py", "phonecli_android/evaluation/config/setting.yaml"),
+    ],
+)
+def test_setting_adb_queries_work_through_docker_helper(helper, monkeypatch, utils_path, yaml_path):
+    pytest.importorskip("requests")
+    docker_utils = _load_docker_utils(utils_path, "test_docker_utils_mod")
+    docker_utils._HELPER_TOKENS[6060] = "s3cret"
+
+    client = helper.app.test_client()
+    seen_argvs = []
+
+    class FakeResult:
+        def __init__(self, stdout):
+            self.returncode = 0
+            self.stdout = stdout
+            self.stderr = ""
+
+    def fake_run(argv, **kwargs):
+        seen_argvs.append((argv, kwargs.get("shell", False)))
+        cmd_tail = " ".join(argv[3:])
+        if cmd_tail == "shell settings list system":
+            return FakeResult("volume_music=3\nvolume_ring_speaker=0\nvolume_alarm_speaker=7\n")
+        if cmd_tail == "shell pm list packages":
+            return FakeResult("package:com.android.settings\npackage:com.booking\n")
+        return FakeResult("ok\n")
+
+    class FakeResponse:
+        def __init__(self, resp):
+            self._resp = resp
+
+        def json(self):
+            return self._resp.get_json()
+
+    def fake_post(url, headers=None, data=None, timeout=None):
+        import json as _json
+
+        resp = client.post("/execute", json=_json.loads(data), headers=headers)
+        return FakeResponse(resp)
+
+    monkeypatch.setattr(helper.subprocess, "run", fake_run)
+    monkeypatch.setattr(docker_utils.requests, "post", fake_post)
+
+    queries = _load_setting_adb_queries(yaml_path)
+    assert len(queries) == 8
+
+    outputs = {}
+    for query in queries:
+        prefixed = query.replace("adb", "adb -s emulator-5554 ")
+        res = docker_utils.execute_adb_command(6060, prefixed)
+        assert "result" in res, f"query failed: {query!r} -> {res!r}"
+        outputs[query] = res["result"]
+
+    assert outputs["adb shell settings list system | grep volume_ring_speaker"] == "volume_ring_speaker=0"
+    assert outputs["adb shell settings list system | grep volume_alarm_speaker"] == "volume_alarm_speaker=7"
+    assert outputs["adb shell pm list packages | grep 'com.booking'"] == "package:com.booking"
+    assert all(shell is False for _, shell in seen_argvs)
+
+    rejected = docker_utils.execute_adb_command(6060, "adb -s emulator-5554 shell | tee /tmp/x")
+    assert "error" in rejected and "result" not in rejected
+
+    for bad_piped in (
+        "adb -s emulator-5554 shell ls; rm -rf / | grep foo",
+        "adb -s emulator-5554 shell ls | grep foo; id",
+        "adb -s emulator-5554 shell ls | grep foo | tee /tmp/x",
+        "adb -s emulator-5554 shell ls | grep 'unclosed",
+        "adb -s emulator-5554 shell ls | grep '^foo'",
+        "adb -s emulator-5554 shell ls | grep 'a.*b'",
+        "adb -s emulator-5554 shell ls | grep '$(id)'",
+    ):
+        res = docker_utils.execute_adb_command(6060, bad_piped)
+        assert "error" in res and "result" not in res
+
+    no_match = docker_utils.execute_adb_command(
+        6060, "adb -s emulator-5554 shell pm list packages | grep 'com.absent'"
+    )
+    assert no_match == {"result": ""}
