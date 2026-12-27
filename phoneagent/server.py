@@ -1011,8 +1011,12 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, {"error": "bad json"})
         config = self.server.config  # type: ignore[attr-defined]
-        api_key = str(body.get("api_key") or "") or getattr(config, "llm_api_key", "")
-        api_base = str(body.get("api_base") or "") or getattr(config, "llm_api_base", "")
+        saved_base = getattr(config, "llm_api_base", "")
+        api_base = str(body.get("api_base") or "") or saved_base
+        api_key = str(body.get("api_key") or "")
+        if not api_key and api_base == saved_base:
+            # the saved key belongs to the saved endpoint, and to no other
+            api_key = getattr(config, "llm_api_key", "")
         model = str(body.get("model") or "") or getattr(config, "llm_model", "")
         vision = str(body.get("vision_model") or "") or model
         if not api_key:

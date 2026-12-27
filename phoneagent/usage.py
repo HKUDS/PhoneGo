@@ -119,6 +119,7 @@ def _day(timestamp: float) -> str:
 #: Known providers get their own name; anything else keeps its host.
 _PROVIDERS = (
     ("openrouter", "OpenRouter"),
+    ("trustedrouter", "TrustedRouter"),
     ("openai", "OpenAI"),
     ("deepseek", "DeepSeek"),
     ("dashscope", "阿里云百炼"),
