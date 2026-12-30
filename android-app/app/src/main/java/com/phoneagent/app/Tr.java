@@ -173,6 +173,10 @@ final class Tr {
         put("api base（例如 https://api.deepseek.com/v1）", "api base (e.g. https://api.deepseek.com/v1)");
         put("视觉模型（留空则与上面相同）", "Vision model (empty = same as above)");
         put("每条任务最多走几步（默认 35）", "Max steps per task (default 35)");
+        put("提供商", "Provider");
+        put("选择提供商", "Choose provider");
+        put("自定义", "Custom");
+        put("高级设置", "Advanced settings");
         put("DeepSeek 官方", "DeepSeek (official)");
         put("智谱", "Zhipu");
         put("阿里百炼", "Alibaba Bailian");

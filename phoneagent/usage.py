@@ -141,7 +141,10 @@ def _provider(base: str) -> str:
     try:
         from urllib.parse import urlparse
 
-        host = (urlparse(base).netloc or base).lower()
+        parsed = urlparse(base)
+        if parsed.hostname == "xindu.xyz":
+            return "Xindu"
+        host = (parsed.netloc or base).lower()
     except Exception:  # noqa: BLE001
         host = base.lower()
     for needle, name in _PROVIDERS:
