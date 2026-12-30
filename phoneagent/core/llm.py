@@ -72,7 +72,7 @@ class OpenAICompatClient:
         usage_sink=None,
     ) -> None:
         self.api_key = api_key
-        self.api_base = api_base.rstrip("/")
+        self.api_base = api_base.rstrip("/").removesuffix("/chat/completions")
         self.model = model
         self.vision_model = vision_model or model
         self.timeout = timeout
@@ -142,11 +142,7 @@ class OpenAICompatClient:
             payload["tool_choice"] = "auto"
         self._reasoning_off(payload)
 
-        data = self._post(payload)
-        try:
-            message = data["choices"][0]["message"]
-        except (KeyError, IndexError) as exc:
-            raise LLMError(f"unexpected response shape: {str(data)[:300]}") from exc
+        message = self._completion_message(payload)
 
         calls = message.get("tool_calls") or []
         if calls:
@@ -246,14 +242,27 @@ class OpenAICompatClient:
         if resp.status_code != 200:
             raise LLMError(f"HTTP {resp.status_code} from {url}: {resp.text[:300]}")
         try:
-            data = resp.json()
+            return resp.json()
         except ValueError as exc:
-            raise LLMError(f"response was not JSON: {resp.text[:300]}") from exc
+            raise LLMError("response was not JSON") from exc
+
+    def _completion_message(self, payload: dict) -> dict:
+        data = self._post(payload)
+        # Some gateways return a provider error with HTTP 200. The body
+        # may echo the request, so keep it out of the settings dialog.
+        if isinstance(data, dict) and data.get("error"):
+            raise LLMError("provider returned an error in the completion response")
+        try:
+            message = data["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise LLMError("unexpected response shape: missing completion message") from exc
+        if not isinstance(message, dict):
+            raise LLMError("unexpected response shape: invalid completion message")
         try:
             self._record_usage(payload, data)
         except Exception as exc:  # noqa: BLE001 - accounting must not fail a task
             print(f"[usage] {type(exc).__name__}: {exc}")
-        return data
+        return message
 
     def _reasoning_off(self, payload: dict) -> dict:
         """Ask the provider to skip its thinking block, in its own words."""
@@ -264,32 +273,16 @@ class OpenAICompatClient:
         return payload
 
     def _chat(self, messages: list[dict], model: str, temperature: float) -> str:
-        url = f"{self.api_base}/chat/completions"
         payload = self._reasoning_off({
             "model": model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": self.max_tokens,
         })
-        try:
-            resp = requests.post(
-                url, json=payload, headers=self._headers(), timeout=self.timeout)
-        except (requests.RequestException, OSError) as exc:
-            raise LLMError(f"request to {url} failed: {exc}") from exc
-        if resp.status_code != 200:
-            raise LLMError(f"HTTP {resp.status_code} from {url}: {resp.text[:300]}")
-        try:
-            data = resp.json()
-            content = data["choices"][0]["message"]["content"] or ""
-        except (KeyError, IndexError, ValueError, json.JSONDecodeError) as exc:
-            raise LLMError(f"unexpected response shape: {resp.text[:300]}") from exc
-        # routing and answers go through here rather than _post; accounting has
-        # to cover both or the cheap half of every task goes uncounted
-        try:
-            self._record_usage(payload, data)
-        except Exception as exc:  # noqa: BLE001
-            print(f"[usage] {type(exc).__name__}: {exc}")
-        return content
+        message = self._completion_message(payload)
+        if "content" not in message:
+            raise LLMError("unexpected response shape: missing message content")
+        return message["content"] or ""
 
 
 class MockLLM:
