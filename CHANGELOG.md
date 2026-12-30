@@ -13,6 +13,56 @@ versions are the app's own — the CLI in this repository has its own history.
 
 ---
 
+## 0.4.11 — 2026-12-30
+
+`PhoneGo-0.4.11-arm64.apk` · SHA-256 `05eb1cbc241a8acf0a2b94fe818d97387f51b4dacb9cde89bf8eaddfedb3bc80`
+
+**English**
+
+- **New — learned skills**: a successful single-app task with a complete,
+  replayable trace can be reviewed and saved as a skill. Its actions become
+  fixed steps with typed inputs, map operations and page checks; the Skills
+  page runs it without model calls and falls back to the normal agent when a
+  page, input or safety guard does not match. Query tasks, passwords,
+  verification codes, shell/web steps and cross-app runs are not learned.
+  Draft review can change the skill name, input labels/defaults/required
+  state and delete action steps; a successful task that cannot be learned now
+  says why. Trial skills disable after 2 consecutive failures and activate
+  after 3 consecutive successes, with manual enable/disable/delete.
+- **New — TrustedRouter provider**: a provider row with its base URL and
+  `qwen/qwen3-vl-32b-instruct`, `sk-tr-v1-` key detection, the `X-Title:
+  PhoneGo` request header only for `api.trustedrouter.com`, and usage named
+  TrustedRouter (PR #20, @jperla). `/test-llm` now reuses a saved key only for
+  its saved endpoint.
+- **Improved**: skills use app display names, common server errors are
+  localized, the Skills page reflects trial/active counts and consecutive
+  streaks, required fields show errors, saved/discarded candidates do not return after an
+  Activity restart, and the header fits English and large font settings.
+- **Evaluation**: simple literal `| grep` adb queries in the Docker evaluation
+  harness are filtered on the host side while the helper's command safety
+  checks stay intact (PR #19, @bunnyloop7).
+
+**中文**
+
+- **新增——可复用技能**：成功、轨迹完整的单 App 任务可以审查并保存为技能；
+  动作会变成带输入项、地图操作和页面检查的固定步骤。技能页运行时不再调用
+  模型，页面、输入或安全保护对不上时会回退到正常 Agent。查询型任务、密码、
+  验证码、shell/网页步骤和跨 App 任务不会被学习。草稿可以改技能名、输入项
+  名称/默认值/必填状态并删除动作步骤；不能学习时也会说明原因。试用技能连续
+  失败 2 次自动停用、连续成功 3 次自动启用，也可手动启用/停用/删除。
+- **新增——TrustedRouter 提供商**：新增提供商行、其 Base URL 和
+  `qwen/qwen3-vl-32b-instruct` 模型，识别 `sk-tr-v1-` Key，只对
+  `api.trustedrouter.com` 发送 `X-Title: PhoneGo`，用量显示为 TrustedRouter
+  （PR #20，@jperla）。`/test-llm` 现在只有地址与已保存地址一致时才复用
+  已保存的 Key。
+- **改进**：技能界面显示 App 名称，常见服务端错误改为中文，技能页显示试用/
+  已启用状态和连续计数，必填项有校验错误，保存/丢弃的候选在 Activity
+  重启后不会回来，顶部栏适配英文和大字体。
+- **评测**：Docker 评测模式下，简单的字面量 `| grep` adb 查询由宿主机侧过滤，
+  helper 的命令安全检查不变（PR #19，@bunnyloop7）。
+
+---
+
 ## 0.4.10 — 2026-12-25
 
 `PhoneGo-0.4.10-arm64.apk` · SHA-256 `1a4f827772c584d44129d10c4fa74cbc8f961863df57caae0b85c0674f5ebfac`

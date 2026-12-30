@@ -7,7 +7,7 @@
 **CLI+GUI · 高速 · 強力 · 高信頼 · 低コストなスマートフォン操作エージェント**
 
 <p>
-  <a href="https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.10/PhoneGo-0.4.10-arm64.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20Download-PhoneGo%200.4.10%20%C2%B7%20Android-00d9ff?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0f19" height="34" alt="Android 版 PhoneGo 0.4.10 をダウンロード"></a>
+  <a href="https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.11/PhoneGo-0.4.11-arm64.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20Download-PhoneGo%200.4.11%20%C2%B7%20Android-00d9ff?style=for-the-badge&logo=android&logoColor=white&labelColor=0b0f19" height="34" alt="Android 版 PhoneGo 0.4.11 をダウンロード"></a>
   <a href="#-phonego-の使い方"><img src="https://img.shields.io/badge/%F0%9F%93%96%20Install-guide-4ecdc4?style=for-the-badge&logoColor=white&labelColor=1a1a2e" height="34" alt="まずインストールガイドを読む"></a>
   <a href="https://github.com/HKUDS/PhoneGo/releases"><img src="https://img.shields.io/github/downloads/HKUDS/PhoneGo/total?style=for-the-badge&logo=github&logoColor=white&labelColor=1a1a2e&color=00d9ff&label=downloads" height="34" alt="PhoneGo APK の総ダウンロード数"></a>
 </p>
@@ -29,12 +29,14 @@ PhoneGo をダウンロードして、Android スマートフォン上で直接�
 - **マイクを押して話す** — タスクを話すと、スマートフォン標準の音声認識がテキストにします（API キー不要）。
 - **実行中のタスクに追加** — 実行中にメッセージを送ると、次のステップで反映されます。
 - **自己診断と修復** — Settings → Diagnostics で問題を確認し、できる範囲で自動修復します。
+- **成功したタスクをスキルとして保存** — 保存後に入力項目を編集でき、モデルなしで再実行できます。
 - 関連するアプリの**操作を PhoneGo に任せ**ます。
 - **PhoneGo はバックグラウンドで動作する**ため、その間もスマートフォンを自由に使えます。
 - タスクが完了したら**結果を受け取り**ます。
 
 ## 📰 ニュース
 
+- **2026-12-30** 🧠 **PhoneGo 0.4.11 — 一度覚えたら、次は自動で再生** — 成功した単一アプリのタスクを確認・編集して試用スキルとして保存でき、モデルを呼ばずに同じ手順で実行します。ページやガード条件が一致しない場合は通常のエージェントに戻ります。試用スキルは連続失敗 2 回で自動停止し、連続成功 3 回で自動的に有効になります。ほかに TrustedRouter プロバイダー（PR #20、@jperla）、Docker 評価の grep 修正（PR #19、@bunnyloop7）、アプリ名表示、エラーのローカライズ、英語や大きいフォントに対応したヘッダーも含みます。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.11)
 - **2026-12-25** 🛠️ **PhoneGo 0.4.10 — 自己診断と実行中の追加指示** — Settings → Diagnostics で環境全体を確認でき、**Fix now** はアクセシビリティの復旧、仮想ディスプレイの再作成、停止した agent の再起動を行います。**Export diagnostics** はタスク本文やキーを含まない JSON を保存します。実行中のタスクに送ったメッセージは、新しいタスクを作らずに次のステップで追加指示として反映されます。ほかに、ループ時にユーザーへ確認、ラウンドごとの所要時間、開始前のディスプレイ復旧、CI / SECURITY.md。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.10)
 - **2026-12-22** 🛠️ **PhoneGo 0.4.9 — ガード記録がディスクに残る** — per-app のリスクとクロールペースの記録をディレクトリなしのファイル名（`risks.json`、`pacing.json`）に保存しても、もう黙って失敗しません。`os.makedirs("")` が投げた例外が握りつぶされ、記録は再読み込み時に消えていました。（PR #12、@pengpengyi92）このリリースでは日本語 README も追加されました。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.9)
 - **2026-12-18** 🎙️ **PhoneGo 0.4.8 — 押して話す** — 送信ボタンの隣のマイクを押して話すと、スマートフォン標準の音声認識が文字を入力欄に入れます。押したまま上にスライドで送信、さらに上にスライドで取り消し。「話し終わったら自動送信」も設定で切り替えられます。タップでハンズフリー録音（TalkBack 対応）、「停止」などのストップワードで実行中のタスクを中断、音声認識サービスが未設定のときは案内とリンクを表示します。[リリースノート](https://github.com/HKUDS/PhoneGo/releases/tag/phonego-v0.4.8)
@@ -160,7 +162,7 @@ PhoneGo は Android スマートフォン上で直接動作し、コンピュー
 
 ### 1. ダウンロードとインストール
 
-**[PhoneGo-0.4.10-arm64.apk](https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.10/PhoneGo-0.4.10-arm64.apk)** をダウンロードします。
+**[PhoneGo-0.4.11-arm64.apk](https://github.com/HKUDS/PhoneGo/releases/download/phonego-v0.4.11/PhoneGo-0.4.11-arm64.apk)** をダウンロードします。
 
 **動作要件:** Android 14+ · ARM64
 
