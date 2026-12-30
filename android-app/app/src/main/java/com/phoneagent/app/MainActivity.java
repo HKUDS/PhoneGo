@@ -3313,6 +3313,10 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static String modelEndpoint(CharSequence value) {
+        return value.toString().trim().replaceFirst("/+$", "");
+    }
+
     private void showSettings() {
         AgentConfig.Config cfg = AgentConfig.load(this);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
@@ -3321,9 +3325,9 @@ public class MainActivity extends Activity {
         box.setPadding(pad, pad / 2, pad, 0);
 
         EditText key = new EditText(this);
-        key.setHint("API Key（sk-or-v1-…）");
-        key.setText(cfg.getApiKey());
         key.setSingleLine(true);
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setText(cfg.getApiKey());
         key.setHint("API Key（sk-or-v1-… / sk-…）");
 
         EditText model = new EditText(this);
@@ -3372,15 +3376,72 @@ public class MainActivity extends Activity {
         TextView provider = new TextView(this);
         provider.setTextSize(15f);
         provider.setPadding(0, dp(6), 0, dp(6));
-        String currentBase = cfg.getApiBase();
-        String providerName = Tr.t("自定义");
-        for (String[] row : PROVIDERS) {
-            if (!row[1].isEmpty() && row[1].equals(currentBase)) {
-                providerName = row[0];
-                break;
+
+        // 高级设置: the four fields a user should rarely touch.
+        LinearLayout advanced = new LinearLayout(this);
+        advanced.setOrientation(LinearLayout.VERTICAL);
+        advanced.setVisibility(View.GONE);
+        advanced.addView(model);
+        advanced.addView(base);
+        advanced.addView(vision);
+        advanced.addView(rounds);
+
+        TextView advancedToggle = new TextView(this);
+        advancedToggle.setText(Tr.t("高级设置") + "  \u25b8");
+        advancedToggle.setTextSize(13f);
+        advancedToggle.setTextColor(getColor(R.color.ink_soft));
+        advancedToggle.setPadding(0, dp(10), 0, dp(2));
+        advancedToggle.setOnClickListener(v -> {
+            boolean show = advanced.getVisibility() != View.VISIBLE;
+            advanced.setVisibility(show ? View.VISIBLE : View.GONE);
+            advancedToggle.setText(Tr.t("高级设置") + (show ? "  \u25be" : "  \u25b8"));
+        });
+
+        TextView test = new TextView(this);
+        // All three paths (picker, typed URL and recognised key) share the
+        // same endpoint boundary. Only a key that picked its own provider
+        // belongs to the new endpoint.
+        class ProviderFields implements android.text.TextWatcher {
+            String endpoint = modelEndpoint(base.getText());
+            boolean fromKey;
+            Button save;
+
+            String name() {
+                for (String[] row : PROVIDERS) {
+                    if (modelEndpoint(row[1]).equals(endpoint)) return row[0];
+                }
+                return Tr.t("自定义");
             }
+
+            void refresh() {
+                provider.setText(Tr.t("提供商") + ":  " + name() + "  \u203a");
+                // An empty base would otherwise fall back to OpenRouter on save.
+                save.setEnabled(!endpoint.isEmpty());
+                test.setEnabled(!endpoint.isEmpty());
+            }
+
+            void choose(String[] row, boolean inferred) {
+                if (modelEndpoint(row[1]).equals(endpoint)) return;
+                fromKey = inferred;
+                base.setText(row[1]);
+                fromKey = false;
+                model.setText(row[2]);
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+                String next = modelEndpoint(text);
+                if (next.equals(endpoint)) return;
+                endpoint = next;
+                if (!fromKey) key.setText("");
+                vision.setText("");
+                refresh();
+            }
+
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {}
         }
-        provider.setText(Tr.t("提供商") + ":  " + providerName + "  \u203a");
+        ProviderFields fields = new ProviderFields();
         provider.setOnClickListener(v -> {
             String[] labels = new String[PROVIDERS.length];
             for (int i = 0; i < PROVIDERS.length; i++) {
@@ -3389,16 +3450,14 @@ public class MainActivity extends Activity {
             new AlertDialog.Builder(this)
                     .setTitle(Tr.t("选择提供商"))
                     .setItems(labels, (d, which) -> {
-                        provider.setText(Tr.t("提供商") + ":  " + PROVIDERS[which][0] + "  \u203a");
-                        if (!PROVIDERS[which][1].isEmpty()) {
-                            base.setText(PROVIDERS[which][1]);
-                            model.setText(PROVIDERS[which][2]);
-                        }
-                        // The key in the field still belongs to the provider
-                        // before this one.
-                        if (PROVIDERS[which][0].equals("TrustedRouter")
-                                && !key.getText().toString().trim().startsWith("sk-tr-v1")) {
-                            key.setText("");
+                        String[] row = PROVIDERS[which];
+                        if (row[1].isEmpty()) {
+                            if (!row[0].equals(fields.name())) fields.choose(row, false);
+                            if (advanced.getVisibility() != View.VISIBLE) advancedToggle.performClick();
+                            base.requestFocus();
+                            base.selectAll();
+                        } else {
+                            fields.choose(row, false);
                         }
                     })
                     .show();
@@ -3424,9 +3483,7 @@ public class MainActivity extends Activity {
                 }
                 for (String[] row : PROVIDERS) {
                     if (row[0].equals(picked)) {
-                        provider.setText(Tr.t("提供商") + ":  " + row[0] + "  \u203a");
-                        base.setText(row[1]);
-                        model.setText(row[2]);
+                        fields.choose(row, true);
                         return;
                     }
                 }
@@ -3441,41 +3498,25 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 高级设置: the four fields a user should rarely touch.
-        LinearLayout advanced = new LinearLayout(this);
-        advanced.setOrientation(LinearLayout.VERTICAL);
-        advanced.setVisibility(View.GONE);
-        advanced.addView(model);
-        advanced.addView(base);
-        advanced.addView(vision);
-        advanced.addView(rounds);
-
-        TextView advancedToggle = new TextView(this);
-        advancedToggle.setText(Tr.t("高级设置") + "  \u25b8");
-        advancedToggle.setTextSize(13f);
-        advancedToggle.setTextColor(getColor(R.color.ink_soft));
-        advancedToggle.setPadding(0, dp(10), 0, dp(2));
-        advancedToggle.setOnClickListener(v -> {
-            boolean show = advanced.getVisibility() != View.VISIBLE;
-            advanced.setVisibility(show ? View.VISIBLE : View.GONE);
-            advancedToggle.setText(Tr.t("高级设置") + (show ? "  \u25be" : "  \u25b8"));
-        });
-
-        TextView test = new TextView(this);
         test.setText(Tr.t("测试连接"));
         test.setTextSize(13f);
         test.setTextColor(getColor(R.color.accent));
         test.setPadding(0, dp(10), 0, 0);
         test.setOnClickListener(v -> {
+            // Capture the key and destination together before leaving the UI thread.
+            String apiKey = key.getText().toString().trim();
+            String apiBase = base.getText().toString().trim();
+            String modelId = model.getText().toString().trim();
+            String visionId = vision.getText().toString().trim();
             test.setText(Tr.t("测试中…"));
             new Thread(() -> {
                 String result;
                 try {
                     org.json.JSONObject body = new org.json.JSONObject()
-                            .put("api_key", key.getText().toString().trim())
-                            .put("api_base", base.getText().toString().trim())
-                            .put("model", model.getText().toString().trim())
-                            .put("vision_model", vision.getText().toString().trim());
+                            .put("api_key", apiKey)
+                            .put("api_base", apiBase)
+                            .put("model", modelId)
+                            .put("vision_model", visionId);
                     HttpURLConnection conn = connect("/test-llm");
                     conn.setRequestMethod("POST");
                     conn.setDoOutput(true);
@@ -3545,9 +3586,11 @@ public class MainActivity extends Activity {
         box.addView(autonomous);
         box.addView(diag);
 
-        new AlertDialog.Builder(this)
+        ScrollView form = new ScrollView(this);
+        form.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(Tr.t("模型设置"))
-                .setView(box)
+                .setView(form)
                 .setPositiveButton(Tr.t("保存"), (d, w) -> {
                     getSharedPreferences("agent", MODE_PRIVATE).edit()
                             .putBoolean("autonomous", autonomous.isChecked()).apply();
@@ -3577,6 +3620,9 @@ public class MainActivity extends Activity {
                 .setNeutralButton(Tr.t("配对无线调试"), (d, w) -> startPairingWatch())
                 .setNegativeButton(Tr.t("取消"), null)
                 .show();
+        fields.save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        fields.refresh();
+        base.addTextChangedListener(fields);
     }
 
     private static final int REQUEST_BACKUP_IMPORT = 1001;
