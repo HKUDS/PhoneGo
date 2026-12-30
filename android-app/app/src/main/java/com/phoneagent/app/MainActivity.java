@@ -3362,6 +3362,7 @@ public class MainActivity extends Activity {
                 // A model that does not think: the agent has no reasoning switch
                 // for this provider, and a reply is capped at 800 tokens.
                 {"TrustedRouter", "https://api.trustedrouter.com/v1", "qwen/qwen3-vl-32b-instruct"},
+                {"Xindu", "https://xindu.xyz/v1", "gpt-6.3-astra"},
                 {Tr.t("智谱"), "https://open.bigmodel.cn/api/paas/v4", "glm-4v-flash"},
                 {Tr.t("阿里百炼"), "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-vl-plus"},
                 {Tr.t("硅基流动"), "https://api.siliconflow.cn/v1", "Qwen/Qwen2.5-VL-72B-Instruct"},

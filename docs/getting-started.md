@@ -42,8 +42,8 @@ Tap 「设置」 → 模型设置:
 
 | Field | What to put |
 |---|---|
-| **Provider** | thirteen to choose from — DeepSeek official, DeepSeek, OpenRouter, TrustedRouter, Zhipu, Alibaba Bailian, SiliconFlow, Moonshot Kimi, OpenAI, Gemini, Anthropic, local, custom. Picking one fills the base URL and model id |
-| **API Key** | your own key. It is encrypted with a key in the Android Keystore and stays on the phone |
+| **Provider** | fourteen to choose from — DeepSeek official, DeepSeek, OpenRouter, TrustedRouter, Xindu, Zhipu, Alibaba Bailian, SiliconFlow, Moonshot Kimi, OpenAI, Gemini, Anthropic, local, custom. Picking one fills the base URL and model id |
+| **API Key** | your own key. It is encrypted with a key in the Android Keystore and stays on the phone. For Xindu, select it manually and [get an API key](https://xindu.xyz) |
 | **model / api base** | editable; any OpenAI- or Anthropic-compatible endpoint works. The base URL decides which protocol is spoken |
 | **视觉模型** | optional; leave empty to use the same model for screenshots |
 | **每条任务最多走几步** | default 35 — the budget for one task |

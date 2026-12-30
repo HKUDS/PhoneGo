@@ -158,8 +158,8 @@ App 列表里每个 App 有标记：✅ 可以爬、📌 已有地图、⚠️ �
 
 | 元素 | 说明 |
 |---|---|
-| **API Key** | 你自己的；用 Android Keystore 加密，不出手机。以 `sk-or-v1-` 开头的会自动选 OpenRouter，`sk-tr-v1-` 选 TrustedRouter，`sk-ant-` 选 Anthropic |
-| **提供商** | 点开是 13 项列表：DeepSeek 官方、DeepSeek、OpenRouter、TrustedRouter、智谱、阿里百炼、硅基流动、月之暗面 Kimi、OpenAI、Gemini、Anthropic、本地、自定义。选完自动填好 base URL 和模型名 |
+| **API Key** | 你自己的；用 Android Keystore 加密，不出手机。以 `sk-or-v1-` 开头的会自动选 OpenRouter，`sk-tr-v1-` 选 TrustedRouter，`sk-ant-` 选 Anthropic。使用 Xindu 时，手动选择后[获取 API Key](https://xindu.xyz) |
+| **提供商** | 点开是 14 项列表：DeepSeek 官方、DeepSeek、OpenRouter、TrustedRouter、Xindu、智谱、阿里百炼、硅基流动、月之暗面 Kimi、OpenAI、Gemini、Anthropic、本地、自定义。选完自动填好 base URL 和模型名 |
 | **测试连接** | 发一次很便宜的调用；显示 `✅ 可用：` 或具体错误。**保存时会自动测一次** |
 | **高级设置**（默认折叠） | **model**、**api base**（决定协议：`…/v1` 是 OpenAI 风格，`…/anthropic` 是 Anthropic 风格）、**视觉模型**（留空 = 用同一个模型看截图）、**每条任务最多走几步**（默认 35） |
 | **花钱时不再问我** | 默认关闭。打开后支付/下单不再询问；会改动手机的 shell 命令也一并跳过确认。打开时会先确认一次 |

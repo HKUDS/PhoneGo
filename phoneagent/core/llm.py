@@ -233,6 +233,8 @@ class OpenAICompatClient:
         return headers
 
     def _post(self, payload: dict) -> dict:
+        if urlparse(self.api_base).hostname == "xindu.xyz" and self.api_key.strip() in ("", "EMPTY"):
+            raise LLMError("Xindu requires an API key")
         url = f"{self.api_base}/chat/completions"
         try:
             resp = requests.post(
