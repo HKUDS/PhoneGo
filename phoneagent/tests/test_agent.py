@@ -502,7 +502,10 @@ def test_refusing_to_look_gets_one_nudge():
 
     assert PhoneAgent._asked_question("现在几点了？")
     assert PhoneAgent._asked_question("手机还剩多少电量")
+    assert PhoneAgent._asked_question("查一下明天北京天气")
+    assert PhoneAgent._asked_question("how much battery is left")
     assert not PhoneAgent._asked_question("打开蓝牙设置")
+    assert not PhoneAgent._asked_question("turn on Do Not Disturb")
     assert PhoneAgent._refuses("无法通过设置应用获取当前时间")
     assert not PhoneAgent._refuses("已打开蓝牙设置页面")
 

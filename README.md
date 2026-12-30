@@ -186,10 +186,11 @@ PhoneGo reads the pairing code from the system dialog and connects to the phone�
 Go to **Settings → Model Settings**.
 
 1. Tap **Provider** and pick one: DeepSeek (official), DeepSeek, OpenRouter,
-   Zhipu, Alibaba Bailian, SiliconFlow, Moonshot Kimi, OpenAI, Gemini, Anthropic,
+   TrustedRouter, Zhipu, Alibaba Bailian, SiliconFlow, Moonshot Kimi, OpenAI, Gemini, Anthropic,
    a local endpoint, or **Custom** for any other compatible endpoint. Picking one
    fills the base URL and the model for you.
-2. Enter your API key — a `sk-or-v1-…` key selects OpenRouter by itself.
+2. Enter your API key — a `sk-or-v1-…` key selects OpenRouter by itself, and a
+   `sk-tr-v1-…` key selects [TrustedRouter](https://trustedrouter.com/docs?utm_source=phonego).
 3. Everything else (model id, base URL, vision model, step budget) is under
    **Advanced**. Saving runs the connection test and tells you the result.
 

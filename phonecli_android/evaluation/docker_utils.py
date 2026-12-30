@@ -1,5 +1,6 @@
 import json
 import secrets
+import shlex
 import subprocess
 import time
 
@@ -116,12 +117,49 @@ def start_avd(port, avd_name):
     return send_post_request(url, headers, data)
 
 
+_UNSAFE_GREP_CHARS = set("^$*+?[](){}\\;&`<>!\n\r")
+
+
+def _split_grep_pipe(command):
+    if not isinstance(command, str) or "|" not in command:
+        return command, None
+    parts = command.split("|")
+    if len(parts) != 2:
+        return command, None
+    base_cmd, rhs = parts[0].strip(), parts[1].strip()
+    if not base_cmd or not rhs:
+        return command, None
+    try:
+        tokens = shlex.split(rhs)
+    except ValueError:
+        return command, None
+    if (
+        len(tokens) != 2
+        or tokens[0] != "grep"
+        or not tokens[1]
+        or tokens[1].startswith("-")
+        or any(ch in _UNSAFE_GREP_CHARS for ch in tokens[1])
+    ):
+        return command, None
+    return base_cmd, tokens[1]
+
+
 def execute_adb_command(port, command):
     # print(f"Executing ADB command: {command}")
     url = f'http://localhost:{port}/execute'
     headers = _headers(port)
-    data = {'command': command}
-    return send_post_request(url, headers, data)
+    base_command, grep_pattern = _split_grep_pipe(command)
+    data = {'command': base_command}
+    response = send_post_request(url, headers, data)
+    if (
+        grep_pattern is not None
+        and isinstance(response, dict)
+        and isinstance(response.get("result"), str)
+        and response["result"] != "ERROR"
+    ):
+        matched = [line for line in response["result"].splitlines() if grep_pattern in line]
+        return {**response, "result": "\n".join(matched)}
+    return response
 
 
 def stop_avd(port, avd_name):

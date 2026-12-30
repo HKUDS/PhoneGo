@@ -219,7 +219,8 @@ final class Backup {
         for (File child : children) {
             String path = prefix.isEmpty() ? child.getName() : prefix + "/" + child.getName();
             if (child.isDirectory()) {
-                if (path.startsWith("chaquopy") || path.contains("__pycache__")) {
+                if (path.startsWith("chaquopy") || path.contains("__pycache__")
+                        || path.equals("traces") || path.startsWith("traces/")) {
                     continue;
                 }
                 out.addAll(list(child, path));

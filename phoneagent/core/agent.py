@@ -589,12 +589,46 @@ class PhoneAgent:
         self._answer_nudged = False
         self._refusal_nudged = False
         self._memory_used: list[str] = []
+        #: Normalized actions from this run.  The skill compiler consumes it;
+        #: the checkpoint's text steps are not enough because they have neither
+        #: action arguments nor the resolved tap target.
+        self.trace: list[dict] = []
+        self._trace_incomplete = False
+        #: The screen snapshot of the current round, set by _screen_hint().
+        #: Kept as a dict so trace entries and skill screen checks agree.
+        self._screen_snapshot: dict = {}
+        #: Set when this run was asked to execute a skill.  The server uses
+        #: these two fields to update the skill's trial record.
+        self._skill_attempted = False
+        self._skill_outcome = ""
 
     # -- public ----------------------------------------------------------
 
     def cancelled(self) -> bool:
         """Has the caller asked this run to stop?"""
         return bool(self.cancel is not None and self.cancel())
+
+    @staticmethod
+    def _skill_fallback_text(task: str, skill, inputs: dict) -> str:
+        """Tell the normal agent what the user typed into the skill form."""
+        if skill is None:
+            return task
+        source = getattr(skill, "source", None)
+        original = ""
+        if isinstance(source, dict):
+            original = str(source.get("task") or "").strip()
+        base = original or task
+        values = inputs if isinstance(inputs, dict) else {}
+        lines = []
+        for spec in getattr(skill, "inputs", []) or []:
+            name = str(spec.get("name") or "")
+            if name not in values:
+                continue
+            label = str(spec.get("label") or name)
+            lines.append(f"- {label}：{values[name]}")
+        if not lines:
+            return base
+        return (str(base).rstrip() + "\n\n用户为技能填写的参数：\n" + "\n".join(lines))[:2500]
 
     def _touch(self) -> None:
         """Mark progress, so the watchdog can tell work from a wedge."""
@@ -639,7 +673,8 @@ class PhoneAgent:
         )
 
     def run(self, task: str, context: str = "",
-            resume_state: Optional[dict] = None) -> TaskResult:
+            resume_state: Optional[dict] = None,
+            skill=None, skill_inputs: Optional[dict] = None) -> TaskResult:
         """Run one task. ``context`` is what earlier subtasks found.
 
         A subtask used to receive only its own sentence ("use the hotel name
@@ -655,6 +690,11 @@ class PhoneAgent:
         self._run_started = time.time()
         self._findings: list = []
         self._task_text = task
+        self.trace = []
+        self._trace_incomplete = False
+        self._screen_snapshot = {}
+        self._skill_attempted = False
+        self._skill_outcome = ""
         self._compact = ""
         self._compacted_upto = 0
         self._resume_state = dict(resume_state or {})
@@ -696,7 +736,34 @@ class PhoneAgent:
             return blocked
 
         try:
-            result = self._run_layers(task)
+            fallback_task = task
+            if skill is not None:
+                self._skill_attempted = True
+                skill_obj = None
+                try:
+                    from .skills import Skill, SkillRunner
+
+                    skill_obj = skill if isinstance(skill, Skill) else Skill.from_dict(skill)
+                    outcome = SkillRunner(self).run(skill_obj, skill_inputs or {})
+                except Exception as exc:  # noqa: BLE001 - a bad skill must not kill the task
+                    self.log(f"[agent] skill could not start: {exc}")
+                    self._trace_incomplete = True
+                    outcome = None
+                if outcome is not None and (outcome.ok or outcome.reason == "cancelled"):
+                    self._skill_outcome = "cancelled" if outcome.reason == "cancelled" else "ok"
+                    self._watchdog_stop = True
+                    self._end_of_task_display()
+                    # A clean skill replay makes no model call.  Do not start
+                    # one here for answer checking, language fixing or memory.
+                    return outcome
+                if outcome is not None:
+                    # A failure result with steps is still a skill failure;
+                    # fall through so the normal agent can finish the task.
+                    self._trace_incomplete = True
+                self._skill_outcome = "fallback"
+                self.history.append("技能执行失败，切回自动模式")
+                fallback_task = self._skill_fallback_text(task, skill_obj, skill_inputs or {})
+            result = self._run_layers(fallback_task)
             # Check the answer while the page it answers from is still in front:
             # the screen is one of the two sources, and restoring the display
             # first made every claim about that page look unconfirmed
@@ -705,7 +772,7 @@ class PhoneAgent:
             if result.ok:
                 result.answer = self._self_check(result.answer)
             self._end_of_task_display()
-            result.answer = self._matches_task_language(task, result.answer)
+            result.answer = self._matches_task_language(fallback_task, result.answer)
             return result
         except _Stranded as exc:
             return self._result(False, exc.answer, "handover", 0)
@@ -1087,11 +1154,13 @@ class PhoneAgent:
                 if follow is not None and follow():
                     self.steps.append(Step(0, "follow", app_map.app_name,
                                            "runs on the user's display"))
+                    self._trace_incomplete = True
             self._used_op = route.value
             spend = [str(s.get("text", "")) for s in op.macro
                      if s.get("action") == "tap" and self._spends_money(str(s.get("text", "")))]
             if spend and not self._confirm_spending(spend[0]):
                 self.history.append(f"declined: macro {route.value} spends money ({spend[0]})")
+                self._trace_incomplete = True
                 continue
             if (package in getattr(self.config, "user_display_packages", ())
                     and not recorded_on_user_display):
@@ -1106,6 +1175,7 @@ class PhoneAgent:
                     f"apply. Work from the screen."
                 )
                 self.steps.append(Step(0, "macro", route.value, "skipped (other display)"))
+                self._trace_incomplete = True
                 # Counted as routed even though nothing was replayed: the answer
                 # here is "this app's macros cannot be used at all", and without
                 # this the loop asked again every round -- six LLM routing calls
@@ -1121,7 +1191,14 @@ class PhoneAgent:
             self.steps.append(Step(0, "macro", route.value, replay.summary()))
             if not replay.ok:
                 self.history.append(f"macro {route.value} failed: {replay.error}")
+                self._trace_incomplete = True
                 continue
+            self.trace.append({
+                "action": "map_op",
+                "package": package,
+                "op": route.value,
+                "source": "route",
+            })
 
             # Settle first: a macro that just tapped is still animating, and
             # identifying a half-drawn screen is how a good replay gets marked
@@ -1136,6 +1213,8 @@ class PhoneAgent:
             # is kept for the landing check below -- asking twice made the
             # second call see "no escape" and replayed the macro anyway.
             escaped = self._pull_back_if_escaped(app_map.package)
+            if escaped:
+                self._trace_incomplete = True
             query = (self._explicit_query(task, getattr(self, "_carry", ""))
                      if "搜索" in str(route.value) else "")
             if query:
@@ -1144,11 +1223,35 @@ class PhoneAgent:
                     if 'editable="true"' in (xml_now or "") or "EditText" in (xml_now or ""):
                         if self.device.input_text(query):
                             self.steps.append(Step(0, "type", query, "into the search box"))
-                            self.device.press_key("ENTER")
+                            field = self._field_info(xml_now)
+                            if field["sensitive"]:
+                                self._trace_incomplete = True
+                            else:
+                                entry = {
+                                    "action": "type",
+                                    "text": query,
+                                    "package": package,
+                                    "source": "route",
+                                }
+                                if field["label"]:
+                                    entry["field"] = field["label"]
+                                self.trace.append(entry)
+                            if not self.device.press_key("ENTER"):
+                                self._trace_incomplete = True
+                            else:
+                                self.trace.append({
+                                    "action": "key",
+                                    "key": "ENTER",
+                                    "package": package,
+                                    "source": "route",
+                                })
                             time.sleep(1.5)
                             self._settle()
+                        else:
+                            self._trace_incomplete = True
                 except (DeviceError, AttributeError) as exc:
                     self.history.append(f"could not type {query!r}: {exc}")
+                    self._trace_incomplete = True
             # Recover from a macro that ran but landed somewhere else.
             # An escape is not a wrong landing: pull the task back first, and
             # do not "recover" by replaying the macro (which force-stops and
@@ -1163,6 +1266,7 @@ class PhoneAgent:
                 and attempts < self.config.macro_retries
             ):
                 attempts += 1
+                self._trace_incomplete = True
                 self.steps.append(
                     Step(0, "retry", route.value, f"landed {landed}, expected {op.target_screen}")
                 )
@@ -1172,6 +1276,7 @@ class PhoneAgent:
                 self.history.append(
                     f"macro {route.value} landed on {landed}, expected {op.target_screen}"
                 )
+                self._trace_incomplete = True
                 return None
 
             if route.kind == "macro_vlm" or op.type == "NAV":
@@ -1251,6 +1356,10 @@ class PhoneAgent:
                  for item in (resumed.get("subtasks") or [])] or self._plan(task)
         if len(steps) < 2:
             return None
+        # A plan delegates the real UI actions to child agents.  Their traces
+        # are not merged into this one, so a skill learned from this task would
+        # silently describe only the parent's launch/route steps.
+        self._trace_incomplete = True
         if not resumed:
             saved = plan_mod.save(directory, task, steps)
             if saved:
@@ -1971,6 +2080,9 @@ class PhoneAgent:
                 notice = (notice + "\n\n" + steering).strip() if notice else steering
 
             hint, app_name = self._screen_hint(xml)
+            # The same snapshot the trace writes before this action, and the
+            # same one a skill checks when it replays those steps.
+            trace_before = dict(self._screen_snapshot or {})
             # Set-of-Mark: number what can be tapped and let the model answer
             # with a number, so the coordinates come from the tree instead of
             # from estimating a fraction of the screen.
@@ -2084,6 +2196,7 @@ class PhoneAgent:
                 self.log(f"[agent] finish args={args!r} reply={reply[:200]!r}")
                 answer = answer.strip().strip("`'\"")
                 self.steps.append(Step(round_no, "finish", answer, "finish"))
+                self._trace_record_finish(trace_before)
                 self._record_timing(round_no, round_start, observe_ms, model_ms, 0.0)
                 return self._result(True, answer, "finish", round_no)
 
@@ -2091,12 +2204,14 @@ class PhoneAgent:
             # user's screen during that time (a NEW_TASK page from the previous
             # tap). Acting now would be acting on someone else's screen.
             if self._check_escape(round_no):
+                self._trace_incomplete = True
                 if getattr(self, "_last_escape", "") == "pull":
                     pending_notice = PULL_NOTICE
                 continue
             self._round_no = round_no
             action_start = time.monotonic()
             ok = self._execute_action(name, args)
+            self._trace_record_action(name, args, ok, trace_before, xml)
             if getattr(self, "_pending_result", None) is not None:
                 pending = self._pending_result
                 self._pending_result = None
@@ -2122,6 +2237,7 @@ class PhoneAgent:
                 # A macro replays taps, so it can hand the app to the user's
                 # display exactly like a single tap can.
                 if self._check_escape(round_no):
+                    self._trace_incomplete = True
                     if getattr(self, "_last_escape", "") == "pull":
                         pending_notice = PULL_NOTICE
             action_ms = (time.monotonic() - action_start) * 1000
@@ -2216,7 +2332,17 @@ class PhoneAgent:
                       "not ", "couldn't", "cannot", "unable")
 
     #: A question the user asked, rather than an action to perform.
-    _QUESTION_HINTS = ("？", "?", "多少", "几点", "多大", "什么", "哪个")
+    _QUESTION_HINTS = (
+        "？", "?", "多少", "几点", "多大", "什么", "哪个", "哪", "吗", "呢",
+        "查一下", "查查", "查询", "告诉我", "看一下", "看看", "是多少", "多少钱",
+        "哪里", "哪儿", "怎么", "如何", "是否", "能否", "有没有",
+    )
+    _QUESTION_WORDS_EN = re.compile(
+        r"\b(?:how\s+(?:much|many|do|can|to)|what(?:\s+is|\s+are|'s)?|"
+        r"which|when|where|who|why|is\s+there|are\s+there|do\s+you|do\s+i|"
+        r"does\s+|can\s+you|could\s+you|would\s+you|should\s+i|tell\s+me|"
+        r"show\s+me)\b", re.IGNORECASE
+    )
 
     #: Answers that decline to look, as opposed to reporting a failure.
     _REFUSAL_WORDS = ("无法", "看不到", "看不见", "不能直接", "需要查看")
@@ -2286,7 +2412,10 @@ class PhoneAgent:
     @classmethod
     def _asked_question(cls, task: str) -> bool:
         """True when the task is a question rather than an instruction."""
-        return any(hint in (task or "") for hint in cls._QUESTION_HINTS)
+        text = task or ""
+        return any(hint in text for hint in cls._QUESTION_HINTS) or bool(
+            cls._QUESTION_WORDS_EN.search(text)
+        )
 
     @classmethod
     def _refuses(cls, answer: str) -> bool:
@@ -2602,10 +2731,224 @@ class PhoneAgent:
             if screen_id and confidence > best[1]:
                 best = (screen_id, confidence, app_map)
         if best[2] is None or best[1] < self.config.min_screen_confidence:
+            self._screen_snapshot = {
+                "package": self._page_package(xml),
+                "screen": "",
+            }
             return "", ""
         app_map = best[2]
+        self._screen_snapshot = {
+            "package": app_map.package,
+            "screen": best[0],
+        }
         hint = app_map.build_enriched_screen_hint(best[0])
         return hint, app_map.app_name
+
+    # -- trace capture (task -> skill) ------------------------------------
+
+    def _page_package(self, xml: str) -> str:
+        """The app owning most nodes, ignoring system chrome and PhoneGo."""
+        counts: dict = {}
+        for package in re.findall(r'package="([^"]+)"', xml or ""):
+            if package in self.CHROME_PACKAGES or package == "com.phoneagent.app":
+                continue
+            counts[package] = counts.get(package, 0) + 1
+        if not counts:
+            return ""
+        return max(counts, key=counts.get)
+
+    @staticmethod
+    def _field_info(xml: str) -> dict:
+        """The field a type action is about to fill, and whether it is secret."""
+        fields = []
+        for match in _NODE_RE.finditer(xml or ""):
+            tag = match.group(0)
+            if 'editable="true"' not in tag:
+                continue
+            labels = []
+            for attr in ("hint", "content-desc", "text"):
+                value = re.search(rf'{attr}="([^"]*)"', tag)
+                if value and value.group(1).strip():
+                    labels.append(value.group(1).strip())
+            fields.append({
+                "label": labels[0] if labels else "",
+                "focused": 'focused="true"' in tag,
+                "password": 'password="true"' in tag,
+            })
+        chosen = next((field for field in fields if field["focused"]), None)
+        if chosen is None and len(fields) == 1:
+            chosen = fields[0]
+        label = chosen["label"] if chosen else ""
+        # Fail closed when the XML does not identify the field.  Several apps
+        # accept text through the shell fallback without exposing an editable
+        # node; treating that as "not a password" used to put the typed value
+        # into the trace and compile it as a normal skill input.
+        sensitive = chosen is None or bool(
+            chosen["password"] or any(field["password"] for field in fields)
+        )
+        try:
+            from .memory import is_sensitive
+
+            if chosen and is_sensitive(label):
+                sensitive = True
+            if not chosen:
+                sensitive = sensitive or any(
+                    is_sensitive(field["label"]) for field in fields
+                )
+        except Exception:  # noqa: BLE001 - a privacy check must not break typing
+            pass
+        return {"label": label, "sensitive": sensitive}
+
+    def _find_macro_op(self, target: str) -> tuple[str, str]:
+        """Resolve a macro tool target to (package, operation id)."""
+        if not target:
+            return "", ""
+        for app_map in self.maps:
+            ops = self._ops(app_map)
+            op = ops.get(target)
+            if op is None:
+                lowered = target.lower()
+                op = next(
+                    (o for o in ops.values() if o.description.lower().endswith(lowered)),
+                    None,
+                )
+            if op is not None:
+                return app_map.package, op.id
+        return "", ""
+
+    def _trace_record_finish(self, before: dict) -> None:
+        self.trace.append({
+            "action": "finish",
+            "before": dict(before or {}),
+        })
+
+    def _trace_record_action(self, name: str, args: list, ok: bool,
+                             before: dict, xml: str) -> None:
+        """Record one successful VLM action in a normalized form.
+
+        Tap indexes are resolved now because the mark list is rebuilt every
+        round.  Anything outside the first-version action set marks the trace
+        incomplete; the server simply will not offer it as a skill.
+        """
+        if name in ("note", "notes"):
+            return
+        if name in {
+            "shell", "web_open", "web_text", "web_click", "web_type",
+            "web_network", "web_scroll", "ask_user", "hand_over",
+            "need_verification",
+        }:
+            self._trace_incomplete = True
+            return
+        if not ok:
+            return
+
+        action: Optional[dict] = None
+        try:
+            if name == "tap_index":
+                index = int(float(args[0])) if args else 0
+                marks = getattr(self, "_current_marks", None) or []
+                mark = next(
+                    (item for item in marks if int(item.get("i", -1)) == index),
+                    None,
+                )
+                if mark is None:
+                    self._trace_incomplete = True
+                    return
+                label = str(mark.get("label") or "").strip()
+                duplicate = bool(label) and sum(
+                    1 for item in marks
+                    if str(item.get("label") or "").strip() == label
+                ) > 1
+                if label and not duplicate:
+                    action = {"action": "tap_text", "text": label}
+                else:
+                    info = self.device.info()
+                    width = max(1, int(info.screen_width))
+                    height = max(1, int(info.screen_height))
+                    cx = (float(mark.get("l", 0)) + float(mark.get("r", 0))) / 2.0
+                    cy = (float(mark.get("t", 0)) + float(mark.get("b", 0))) / 2.0
+                    action = {
+                        "action": "tap",
+                        "x": round(cx / width, 4),
+                        "y": round(cy / height, 4),
+                    }
+            elif name == "tap":
+                action = {
+                    "action": "tap",
+                    "x": round(float(args[0]), 4),
+                    "y": round(float(args[1]), 4),
+                }
+            elif name == "long_press":
+                action = {
+                    "action": "long_press",
+                    "x": round(float(args[0]), 4),
+                    "y": round(float(args[1]), 4),
+                }
+                if len(args) > 2:
+                    action["duration_ms"] = int(float(args[2]))
+            elif name == "swipe":
+                action = {
+                    "action": "swipe",
+                    "x1": round(float(args[0]), 4),
+                    "y1": round(float(args[1]), 4),
+                    "x2": round(float(args[2]), 4),
+                    "y2": round(float(args[3]), 4),
+                }
+            elif name == "tap_text":
+                text = str(args[0] if args else "")
+                if not text:
+                    self._trace_incomplete = True
+                    return
+                action = {"action": "tap_text", "text": text}
+            elif name == "type":
+                text = str(args[0] if args else "")
+                if not text:
+                    self._trace_incomplete = True
+                    return
+                field = self._field_info(xml)
+                if field["sensitive"]:
+                    self._trace_incomplete = True
+                    return
+                action = {"action": "type", "text": text}
+                if field["label"]:
+                    action["field"] = field["label"]
+            elif name == "scroll":
+                action = {
+                    "action": "scroll",
+                    "direction": str(args[0]).strip("\"'") if args else "down",
+                }
+            elif name == "launch":
+                target = str(args[0]).strip("\"'") if args else ""
+                package = self._resolve_package(target)
+                if not package:
+                    self._trace_incomplete = True
+                    return
+                action = {"action": "launch", "package": package}
+            elif name == "macro":
+                target = str(args[0]).strip("\"'") if args else ""
+                package, op_id = self._find_macro_op(target)
+                if not package or not op_id:
+                    self._trace_incomplete = True
+                    return
+                action = {"action": "map_op", "package": package, "op": op_id}
+            elif name in ("back", "home"):
+                action = {"action": name}
+            elif name == "wait":
+                seconds = float(args[0]) if args else 1.0
+                if not 0 < seconds <= 60:
+                    self._trace_incomplete = True
+                    return
+                action = {"action": "wait", "seconds": seconds}
+        except (TypeError, ValueError, DeviceError):
+            self._trace_incomplete = True
+            return
+
+        if action is None:
+            self._trace_incomplete = True
+            return
+        action["before"] = dict(before or {})
+        action["source"] = "vlm"
+        self.trace.append(action)
 
     # -- action execution ------------------------------------------------
 
@@ -3338,6 +3681,10 @@ class PhoneAgent:
         they answer the run continues on the same instruction -- the alternative
         was making them retype the whole task for one slider.
         """
+        # A task that needed a human to solve a captcha is not a replayable
+        # skill.  Even when the user solves it and the run continues, never
+        # offer the trace: replay has no way to hand the challenge back.
+        self._trace_incomplete = True
         package = self._driving_package or ""
         label = self._app_label(package) if package else "这个 App"
         if package:
@@ -3935,7 +4282,19 @@ class PhoneAgent:
         return True
 
     #: Packages that make up the phone's own chrome rather than an app.
-    CHROME_PACKAGES = {"com.android.systemui", "android"}
+    #: IME windows are included: a keyboard often has more nodes than the app
+    #: underneath, and counting nodes alone made the keyboard look like the
+    #: app (and blocked every trace that typed into a search box).
+    IME_PACKAGES = {
+        "com.baidu.input_mi",
+        "com.iflytek.inputmethod.miui",
+        "com.sohu.inputmethod.sogou.xiaomi",
+        "com.google.android.inputmethod.latin",
+        "com.android.inputmethod.latin",
+        "com.samsung.android.honeyboard",
+        "com.touchtype.swiftkey",
+    }
+    CHROME_PACKAGES = {"com.android.systemui", "android"} | IME_PACKAGES
 
     @classmethod
     def _shade_is_open(cls, xml: str) -> bool:
@@ -4091,7 +4450,11 @@ class PhoneAgent:
         for name, package in self.known_apps.items():
             if lowered == name.lower() or lowered in name.lower():
                 return package
-        return target if "." in target else ""
+        # A model-supplied package string is later interpolated into adb shell
+        # commands.  Only a syntactically valid Android package may get through.
+        if re.fullmatch(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+", target):
+            return target
+        return ""
 
     def _run_named_macro(self, target: str) -> bool:
         if not target:

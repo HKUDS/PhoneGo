@@ -528,6 +528,13 @@ def serve(
         pins_path=os.path.join(os.path.dirname(memory_path), "map-pins.json")
         if memory_path else "",
         memory_path=memory_path,
+        # Learned skills and the short-lived traces they were compiled from.
+        # The trace directory is deliberately not part of backups: the raw
+        # trace can contain what the user typed before it became an input.
+        skills_dir=os.path.join(os.path.dirname(memory_path), "skills")
+        if memory_path else "",
+        trace_dir=os.path.join(os.path.dirname(memory_path), "traces")
+        if memory_path else "",
         usage_path=usage_path,
         # A crawl writes next to the memories; without a directory the app
         # simply does not offer the endpoint.

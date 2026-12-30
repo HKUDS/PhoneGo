@@ -36,6 +36,15 @@ from typing import Callable, Optional
 from .core.agent import AgentConfig, PhoneAgent
 from .core.app_map import AppMap
 from .core.memory import MemoryStore
+from .core.skills import (
+    Skill,
+    SkillError,
+    SkillStore,
+    compile_skill,
+    compile_trace_file,
+    delete_trace,
+    save_trace,
+)
 
 TASKS: dict[str, dict] = {}
 #: Per-task stop flags, so a running task can be cancelled from the UI.
@@ -101,6 +110,10 @@ class ServerConfig:
     ask_timeout: float = 600.0
     #: Where memories live; empty disables memory entirely.
     memory_path: str = ""
+    #: Where learned skills live; empty disables the skill endpoints.
+    skills_dir: str = ""
+    #: Where successful task traces wait for "保存为技能"; empty disables it.
+    trace_dir: str = ""
     #: Where token usage is appended; the app puts it next to the memories.
     usage_path: str = ""
     #: Ask the model what is worth remembering after a successful task.
@@ -341,9 +354,61 @@ def _scan_maps(config: ServerConfig) -> list:
     return list(found.values())
 
 
+def _save_skill_candidate(task_id: str, text: str, config: ServerConfig,
+                          agent, result) -> tuple:
+    """Offer this run as a skill exactly when its trace can be replayed safely.
+
+    Returns ``(offered, reason)`` so the app can say why a successful task did
+    not get a save button instead of silently doing nothing.
+    """
+    if not result.ok:
+        return False, ""
+    if not config.trace_dir:
+        return False, "技能轨迹功能没有启用"
+    if getattr(agent, "_trace_incomplete", True):
+        return False, "这次任务里有不能安全回放或保存的步骤"
+    if any(step.kind in ("plan", "follow", "escaped", "pull", "subtask",
+                         "resume", "challenge", "handover", "blocked", "shade")
+           for step in result.steps):
+        return False, "这次任务包含跨屏、规划或人工处理步骤，第一阶段不能保存为技能"
+    # A question's answer is data from this moment.  A replay must not answer
+    # with yesterday's price, so only action tasks are offered.
+    if PhoneAgent._asked_question(text):
+        return False, "这是查询型任务，回放只会重复动作，不会返回新的结果"
+    try:
+        compile_skill(agent.trace, task=text, answer=result.answer, task_id=task_id)
+        save_trace(
+            config.trace_dir,
+            task_id,
+            task=text,
+            answer=result.answer,
+            trace=list(agent.trace),
+        )
+        return True, ""
+    except Exception as exc:  # noqa: BLE001 - not being learnable is not a task error
+        print(f"[skills] {task_id} not offered: {exc}")
+        return False, str(exc) or "这次任务的轨迹无法编译为技能"
+
+
+def _record_skill_trial(task_id: str, config: ServerConfig, agent, result,
+                        skill_id: str) -> None:
+    if not skill_id or not config.skills_dir:
+        return
+    if not getattr(agent, "_skill_attempted", False):
+        return
+    if result.reason == "cancelled":
+        return
+    try:
+        ok = getattr(agent, "_skill_outcome", "") == "ok"
+        SkillStore(config.skills_dir).record_trial(skill_id, ok, task_id)
+    except Exception as exc:  # noqa: BLE001 - bookkeeping must not fail the task
+        print(f"[skills] could not record trial for {skill_id}: {exc}")
+
+
 def _run(task_id: str, text: str, config: ServerConfig,
          hands_off: bool = False, resume_note: str = "",
-         resume_state: dict | None = None) -> None:
+         resume_state: dict | None = None, skill=None,
+         skill_inputs: dict | None = None) -> None:
     from . import usage as usage_mod
 
     # Everything this task spends is attributed to it, so the usage page can
@@ -569,15 +634,31 @@ def _run(task_id: str, text: str, config: ServerConfig,
             watcher.start()
             try:
                 result = agent.run(text, context=resume_note,
-                                   resume_state=resume_state)
+                                   resume_state=resume_state,
+                                   skill=skill, skill_inputs=skill_inputs or {})
             finally:
                 stop_watch.set()
                 watcher.join(timeout=2.0)
                 publish_frame("closing")
 
+            skill_candidate = False
+            skill_candidate_reason = ""
+            if skill is None:
+                if hands_off:
+                    skill_candidate_reason = "这个任务是在你手机自己的屏幕上执行的，第一阶段不生成技能"
+                elif resume_state:
+                    skill_candidate_reason = "续跑上次任务不用于生成技能"
+                else:
+                    skill_candidate, skill_candidate_reason = _save_skill_candidate(
+                        task_id, text, config, agent, result
+                    )
+            if skill is not None:
+                _record_skill_trial(task_id, config, agent, result,
+                                    getattr(skill, "id", "") or "")
+
             # What should be remembered is decided after the task, by the model;
             # a refused credential or a pending procedure never reaches a prompt.
-            if memory is not None and config.memory_extract and result.ok:
+            if memory is not None and config.memory_extract and result.ok and skill is None:
                 # TaskResult.steps is a copy of the agent's list, so append to
                 # the result or the memory lines never reach the client
                 for step in remember(llm, memory, text, result.answer):
@@ -613,6 +694,10 @@ def _run(task_id: str, text: str, config: ServerConfig,
                 answer="已取消" if cancelled else (result.answer or result.reason),
                 steps=[_step_dict(step) for step in result.steps],
                 timings=list(getattr(result, "timings", []) or []),
+                skill_candidate=skill_candidate,
+                skill_candidate_reason=skill_candidate_reason,
+                skill_id=getattr(skill, "id", "") if skill is not None else "",
+                skill_outcome=getattr(agent, "_skill_outcome", "") if skill is not None else "",
             )
         except Exception as exc:  # noqa: BLE001 - surfaced to the app
             # The answer only carries the message; without the stack a failure
@@ -1011,8 +1096,12 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, {"error": "bad json"})
         config = self.server.config  # type: ignore[attr-defined]
-        api_key = str(body.get("api_key") or "") or getattr(config, "llm_api_key", "")
-        api_base = str(body.get("api_base") or "") or getattr(config, "llm_api_base", "")
+        saved_base = getattr(config, "llm_api_base", "")
+        api_base = str(body.get("api_base") or "") or saved_base
+        api_key = str(body.get("api_key") or "")
+        if not api_key and api_base == saved_base:
+            # the saved key belongs to the saved endpoint, and to no other
+            api_key = getattr(config, "llm_api_key", "")
         model = str(body.get("model") or "") or getattr(config, "llm_model", "")
         vision = str(body.get("vision_model") or "") or model
         if not api_key:
@@ -1405,6 +1494,58 @@ class Handler(BaseHTTPRequestHandler):
             slot["answer"] = str(body.get("text", "")).strip()
             slot["event"].set()
             return self._send(200, {"ok": True})
+        if parts in (["skills", "from-task"], ["skills", "save"],
+                     ["skills", "status"], ["skills", "delete"],
+                     ["skills", "discard"]):
+            config = self.server.config  # type: ignore[attr-defined]
+            length = int(self.headers.get("Content-Length", 0) or 0)
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                return self._send(400, {"error": "bad json"})
+            if parts == ["skills", "from-task"]:
+                task_id = str(body.get("task_id", "")).strip()
+                if not task_id:
+                    return self._send(400, {"error": "task_id is required"})
+                try:
+                    skill = compile_trace_file(config.trace_dir, task_id)
+                except SkillError as exc:
+                    return self._send(422, {"error": str(exc)})
+                return self._send(200, {"skill": skill.to_dict()})
+            if parts == ["skills", "discard"]:
+                if not config.trace_dir:
+                    return self._send(503, {"error": "traces are disabled"})
+                task_id = str(body.get("task_id", "")).strip()
+                if not task_id:
+                    return self._send(400, {"error": "task_id is required"})
+                delete_trace(config.trace_dir, task_id)
+                return self._send(200, {"ok": True})
+            if not config.skills_dir:
+                return self._send(503, {"error": "skills are disabled"})
+            try:
+                store = SkillStore(config.skills_dir)
+                if parts == ["skills", "save"]:
+                    raw = body.get("skill")
+                    if not isinstance(raw, dict):
+                        return self._send(400, {"error": "skill is required"})
+                    skill = Skill.from_dict(raw)
+                    # The app can edit the title, but trial status and counters
+                    # are owned by the server.
+                    skill.status = "trial"
+                    saved = store.create_or_get_by_source(skill)
+                    source = saved.source if isinstance(saved.source, dict) else {}
+                    delete_trace(config.trace_dir, str(source.get("task_id") or ""))
+                    return self._send(200, {"skill": saved.to_dict()})
+                if parts == ["skills", "status"]:
+                    saved = store.set_status(
+                        str(body.get("id", "")).strip(),
+                        str(body.get("status", "")).strip(),
+                    )
+                    return self._send(200, {"skill": saved.to_dict()})
+                store.delete(str(body.get("id", "")).strip())
+                return self._send(200, {"ok": True})
+            except (SkillError, TypeError, ValueError) as exc:
+                return self._send(422, {"error": str(exc)})
         if not self.path.startswith("/task"):
             return self._send(404, {"error": "not found"})
         length = int(self.headers.get("Content-Length", 0))
@@ -1412,7 +1553,31 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
             return self._send(400, {"error": "bad json"})
+        config = self.server.config  # type: ignore[attr-defined]
         text = str(body.get("text", "")).strip()
+        skill = None
+        skill_inputs: dict = {}
+        skill_id = str(body.get("skill_id", "")).strip()
+        if skill_id:
+            if not config.skills_dir:
+                return self._send(400, {"error": "技能功能未启用"})
+            skill = SkillStore(config.skills_dir).get(skill_id)
+            if skill is None:
+                return self._send(404, {"error": "no such skill"})
+            if skill.status not in ("trial", "active"):
+                return self._send(409, {"error": "skill is disabled"})
+            problems = skill.validate()
+            if problems:
+                return self._send(409, {"error": "; ".join(problems)})
+            supplied = body.get("inputs") or {}
+            if not isinstance(supplied, dict):
+                return self._send(400, {"error": "inputs must be an object"})
+            try:
+                skill_inputs = skill.input_values(supplied)
+            except SkillError as exc:
+                return self._send(400, {"error": str(exc)})
+            if not text:
+                text = skill.title
         if not text:
             return self._send(400, {"error": "empty task"})
 
@@ -1421,11 +1586,10 @@ class Handler(BaseHTTPRequestHandler):
         # whole task over. The marker asks the app to send resume:true.
         resume_note = ""
         resume_state: dict = {}
-        if body.get("resume"):
+        if body.get("resume") and skill is None:
             from . import runs as runs_mod
 
-            config_now = self.server.config  # type: ignore[attr-defined]
-            saved = runs_mod.load(config_now.run_dir) if config_now.run_dir else {}
+            saved = runs_mod.load(config.run_dir) if config.run_dir else {}
             if runs_mod.resumable(saved):
                 text = str(saved.get("task") or text).strip()
                 found = saved.get("findings") or []
@@ -1456,14 +1620,16 @@ class Handler(BaseHTTPRequestHandler):
         PENDING[task_id] = {"question": "", "answer": None, "event": threading.Event()}
         print(f"[server] task {task_id}: {text[:60]}")
         _update(task_id, state="queued", steps=[], answer="", frame="",
-                steer_received=0, steer_applied=0)
-        config = self.server.config  # type: ignore[attr-defined]
+                steer_received=0, steer_applied=0,
+                skill_id=skill.id if skill is not None else "",
+                skill_candidate=False, skill_candidate_reason="")
         hands_off = bool(body.get("display") == 0) if "display" in body else False
         if hands_off and config.hands_off_factory is None:
             return self._send(400, {"error": "托管模式不可用（设备不支持）"})
         _update(task_id, hands_off=hands_off)
         threading.Thread(target=_run,
-                         args=(task_id, text, config, hands_off, resume_note, resume_state),
+                         args=(task_id, text, config, hands_off, resume_note,
+                               resume_state, skill, skill_inputs),
                          daemon=True).start()
         self._send(200, {"id": task_id})
 
@@ -1537,6 +1703,34 @@ class Handler(BaseHTTPRequestHandler):
                     "timings": last[1].get("timings") or [],
                 }
             return self._send(200, info)
+        if parts == ["app-labels"]:
+            config = self.server.config  # type: ignore[attr-defined]
+            labels = {}
+            for label, package in (getattr(config, "known_apps", {}) or {}).items():
+                package = str(package or "").strip()
+                if package and package not in labels:
+                    labels[package] = str(label or package)
+            return self._send(200, {"labels": labels})
+        if parts == ["skills"]:
+            config = self.server.config  # type: ignore[attr-defined]
+            if not config.skills_dir:
+                return self._send(503, {"error": "skills are disabled"})
+            try:
+                skills = SkillStore(config.skills_dir).list()
+            except Exception as exc:  # noqa: BLE001 - report, not a closed socket
+                return self._send(500, {"error": f"{type(exc).__name__}: {exc}"})
+            return self._send(200, {"skills": [item.to_dict() for item in skills]})
+        if len(parts) == 2 and parts[0] == "skills":
+            config = self.server.config  # type: ignore[attr-defined]
+            if not config.skills_dir:
+                return self._send(503, {"error": "skills are disabled"})
+            try:
+                skill = SkillStore(config.skills_dir).get(parts[1])
+            except Exception as exc:  # noqa: BLE001
+                return self._send(500, {"error": f"{type(exc).__name__}: {exc}"})
+            if skill is None:
+                return self._send(404, {"error": "no such skill"})
+            return self._send(200, {"skill": skill.to_dict()})
         if parts == ["web"]:
             # Debug surface for the page the app hosts: text, links, title.
             from .web import WebPage

@@ -489,6 +489,11 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             if (id.isNotEmpty()) out.append(" id=\"").append(id.substringAfterLast('/')).append("\"")
             if (node.isClickable) out.append(" clickable=\"true\"")
             if (node.isEditable) out.append(" editable=\"true\"")
+            // Lets the skill compiler refuse to persist a password field's
+            // value as an input.  The node text still appears in dumps for
+            // accessibility, but traces containing this marker are never
+            // offered as learnable skills.
+            if (node.isPassword) out.append(" password=\"true\"")
             if (node.isScrollable) out.append(" scrollable=\"true\"")
             if (node.isCheckable) out.append(" checkable=\"true\"")
             if (node.isChecked) out.append(" checked=\"true\"")

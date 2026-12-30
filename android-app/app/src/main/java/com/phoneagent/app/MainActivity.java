@@ -28,6 +28,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -56,6 +57,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Chat surface for the agent that runs inside this app.
@@ -95,6 +99,19 @@ public class MainActivity extends Activity {
     private TextView frameLabel;
     private android.app.Dialog frameDialog;
     private ZoomableImage bigFrame;
+    private AlertDialog skillsDialog;
+    private AlertDialog skillDraftDialog;
+    private AlertDialog skillRunDialog;
+    //: Guards async skill-list / draft / save callbacks against stale results.
+    private int skillsListSeq;
+    private final Set<String> draftingCandidates = ConcurrentHashMap.newKeySet();
+    private final Set<String> savedCandidates = ConcurrentHashMap.newKeySet();
+    private final Set<String> discardedCandidates = ConcurrentHashMap.newKeySet();
+    private final Map<String, String> appLabels = new ConcurrentHashMap<>();
+    private volatile boolean appLabelsLoaded;
+    //: True while a /task POST is in flight; set before the request so a second
+    //: tap cannot start a parallel task before the id comes back.
+    private volatile boolean taskSubmitting;
     private View statusRow;
     private TextView statusText;
     private android.view.View sendButton;
@@ -280,6 +297,7 @@ public class MainActivity extends Activity {
         // same maps; the library shows more (screens, operations, landing rate)
         // and can act on them, so the second door only caused choices.
         findViewById(R.id.maps).setOnClickListener(v -> showMapsLibrary());
+        findViewById(R.id.skills).setOnClickListener(v -> showSkills());
         findViewById(R.id.usage).setOnClickListener(v -> showUsage());
 
         // "CLI+GUI / GUI" was a developer's name for two behaviours, and it left
@@ -338,6 +356,11 @@ public class MainActivity extends Activity {
     private void submitInput() {
         String text = input.getText().toString().trim();
         if (text.isEmpty()) {
+            return;
+        }
+        if (taskSubmitting) {
+            Toast.makeText(this, Tr.t("任务还在提交，请稍等。"),
+                    Toast.LENGTH_SHORT).show();
             return;
         }
         input.setText("");
@@ -791,12 +814,17 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * A note the user has to act on: the sentence, plus one button.
+     * A note the user has to act on: the sentence, plus one or two buttons.
      *
      * The adb failures this is used for ("pairing lost", "no listener") used to
      * end up in logcat only, and the chat just said the agent was restarting.
      */
     private void noteWithAction(String text, String actionLabel, Runnable action) {
+        noteWithAction(text, actionLabel, action, "", null);
+    }
+
+    private void noteWithAction(String text, String actionLabel, Runnable action,
+                                String secondLabel, Runnable secondAction) {
         onUi(() -> {
             if (messages == null) {
                 return;
@@ -825,6 +853,18 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             btnParams.topMargin = dp(6);
             box.addView(fix, btnParams);
+            if (secondLabel != null && !secondLabel.isEmpty() && secondAction != null) {
+                Button second = new Button(this);
+                second.setText(secondLabel);
+                second.setAllCaps(false);
+                second.setOnClickListener(v -> secondAction.run());
+                LinearLayout.LayoutParams secondParams =
+                        new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT);
+                secondParams.topMargin = dp(6);
+                box.addView(second, secondParams);
+            }
 
             closeStepBlock();
             messages.addView(box, boxParams);
@@ -1328,7 +1368,10 @@ public class MainActivity extends Activity {
         view.setText(text);
         view.setTextSize(13f);
         view.setTextColor(getColor(colour));
-        view.setPadding(dp(14), dp(4), dp(2), dp(4));
+        view.setPadding(dp(12), dp(8), dp(12), dp(8));
+        view.setMinWidth(dp(48));
+        view.setMinHeight(dp(48));
+        view.setGravity(android.view.Gravity.CENTER);
         view.setClickable(true);
         view.setFocusable(true);
         return view;
@@ -1431,6 +1474,1054 @@ public class MainActivity extends Activity {
                 ui(() -> append(Tr.t("地图"), Tr.t("操作失败：") + e));
             }
         }).start();
+    }
+
+    // -- learned skills ---------------------------------------------------
+
+    private JSONObject apiGet(String path, int timeoutMs) throws Exception {
+        HttpURLConnection conn = connect(path);
+        conn.setRequestMethod("GET");
+        conn.setConnectTimeout(3000);
+        conn.setReadTimeout(timeoutMs);
+        return new JSONObject(read(conn));
+    }
+
+    private JSONObject apiPost(String path, JSONObject body, int timeoutMs) throws Exception {
+        HttpURLConnection conn = connect(path);
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(3000);
+        conn.setReadTimeout(timeoutMs);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json");
+        try (OutputStream out = conn.getOutputStream()) {
+            out.write((body == null ? new JSONObject() : body).toString()
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+        return new JSONObject(read(conn));
+    }
+
+    private void loadAppLabels() {
+        if (appLabelsLoaded) {
+            return;
+        }
+        try {
+            JSONObject reply = apiGet("/app-labels", 6000);
+            JSONObject labels = reply.optJSONObject("labels");
+            if (labels != null) {
+                java.util.Iterator<String> keys = labels.keys();
+                while (keys.hasNext()) {
+                    String packageName = keys.next();
+                    appLabels.put(packageName,
+                            labels.optString(packageName, packageName));
+                }
+                appLabelsLoaded = true;
+            }
+        } catch (Throwable ignored) {
+            // Package names remain a readable fallback.
+        }
+    }
+
+    private String appLabel(String packageName) {
+        String label = appLabels.get(packageName);
+        return label == null || label.isEmpty() ? packageName : label;
+    }
+
+    private static String localizeServerError(String error) {
+        if (error == null) {
+            return "";
+        }
+        String[] parts = error.split("; ");
+        StringBuilder out = new StringBuilder();
+        for (String part : parts) {
+            if (out.length() > 0) {
+                out.append("；");
+            }
+            String text = part.trim();
+            if ("title is empty".equals(text)) {
+                text = Tr.t("技能名称不能为空。");
+            } else if ("title is too long".equals(text)) {
+                text = Tr.t("技能名称太长（最多 120 字）。");
+            } else if ("skill must target exactly one app".equals(text)) {
+                text = Tr.t("技能必须只针对一个 App。");
+            } else if ("skill must start with launch, map_op or a page check".equals(text)) {
+                text = Tr.t("技能必须先打开 App、执行地图操作或检查页面。");
+            } else if ("skill must end with exactly one finish step".equals(text)) {
+                text = Tr.t("技能必须且只能有一个结尾步骤。");
+            } else if ("skill is disabled".equals(text)) {
+                text = Tr.t("技能已停用。");
+            } else if ("no such skill".equals(text)) {
+                text = Tr.t("技能不存在，可能已被删除。");
+            } else if ("skills are disabled".equals(text)) {
+                text = Tr.t("技能功能未启用。");
+            } else if ("traces are disabled".equals(text)) {
+                text = Tr.t("技能轨迹功能未启用。");
+            } else if ("a skill with this id already exists".equals(text)) {
+                text = Tr.t("这个技能已经保存过了。");
+            } else if ("skill is required".equals(text)) {
+                text = Tr.t("没有收到技能数据。");
+            } else if ("inputs must be an object".equals(text)) {
+                text = Tr.t("输入参数格式不正确。");
+            } else if ("task_id is required".equals(text)) {
+                text = Tr.t("任务编号缺失。");
+            } else if ("invalid status".equals(text)) {
+                text = Tr.t("技能状态无效。");
+            } else if ("empty task".equals(text)) {
+                text = Tr.t("任务内容为空。");
+            } else if ("steps is empty".equals(text)) {
+                text = Tr.t("技能没有步骤。");
+            } else if ("too many steps".equals(text)) {
+                text = Tr.t("技能步骤太多。");
+            } else if ("invalid id".equals(text) || "invalid skill id".equals(text)) {
+                text = Tr.t("技能编号无效。");
+            } else if (text.startsWith("missing input: ")) {
+                text = Tr.t("缺少必填输入：") + text.substring("missing input: ".length());
+            } else if (text.startsWith("input '") && text.endsWith("' looks like a secret")) {
+                text = Tr.t("输入项名称看起来像密码或验证码。");
+            } else if (text.startsWith("input '") && text.endsWith("' has a secret default")) {
+                text = Tr.t("输入项默认值看起来像密码或验证码。");
+            } else if (text.startsWith("input '") && text.endsWith("' has no label")) {
+                text = Tr.t("输入项缺少名称。");
+            }
+            out.append(text);
+        }
+        return out.toString();
+    }
+
+    private void showSkills() {
+        final int seq = ++skillsListSeq;
+        new Thread(() -> {
+            try {
+                loadAppLabels();
+                JSONObject reply = apiGet("/skills", 9000);
+                String error = reply.optString("error", "");
+                if (!error.isEmpty()) {
+                    onUi(() -> {
+                        if (seq == skillsListSeq) {
+                            Toast.makeText(this, Tr.t("技能列表：")
+                                            + localizeServerError(error),
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+                    return;
+                }
+                JSONArray skills = reply.optJSONArray("skills");
+                final JSONArray list = skills == null ? new JSONArray() : skills;
+                onUi(() -> {
+                    if (seq == skillsListSeq) {
+                        renderSkills(list);
+                    }
+                });
+            } catch (Throwable t) {
+                onUi(() -> {
+                    if (seq == skillsListSeq) {
+                        Toast.makeText(this, Tr.t("没能读取技能列表：") + t,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void renderSkills(JSONArray skills) {
+        if (skillsDialog != null && skillsDialog.isShowing()) {
+            skillsDialog.dismiss();
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(4));
+
+        TextView intro = new TextView(this);
+        intro.setTextSize(12.5f);
+        intro.setTextColor(getColor(R.color.ink_soft));
+        intro.setPadding(0, 0, 0, dp(10));
+        intro.setText(skills.length() == 0
+                ? Tr.t("还没有技能。符合条件的单 App 成功任务才会出现「保存为技能」入口。")
+                : Tr.t("技能只在点「运行」时执行；任何一步或页面检查对不上，会切回自动模式。")
+                + "\n" + Tr.t("试用技能连续失败 2 次会自动停用；连续成功 3 次会自动转为已启用，也可以手动提前启用。"));
+        box.addView(intro);
+
+        for (int i = 0; i < skills.length(); i++) {
+            JSONObject skill = skills.optJSONObject(i);
+            if (skill == null) {
+                continue;
+            }
+            box.addView(skillCard(skill));
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(Tr.t("技能"))
+                .setView(scroll)
+                .setPositiveButton(Tr.t("关闭"), null);
+        if (skills.length() > 0) {
+            builder.setNeutralButton(Tr.t("刷新"), (d, w) -> showSkills());
+        }
+        skillsDialog = builder.show();
+        skillsDialog.setOnDismissListener(d -> skillsListSeq++);
+    }
+
+    private android.view.View skillCard(JSONObject skill) {
+        String status = skill.optString("status", "trial");
+        JSONObject trial = skill.optJSONObject("trial");
+        if (trial == null) {
+            trial = new JSONObject();
+        }
+        JSONArray inputs = skill.optJSONArray("inputs");
+        JSONArray steps = skill.optJSONArray("steps");
+        if (inputs == null) {
+            inputs = new JSONArray();
+        }
+        if (steps == null) {
+            steps = new JSONArray();
+        }
+        int actions = 0;
+        for (int i = 0; i < steps.length(); i++) {
+            JSONObject step = steps.optJSONObject(i);
+            String action = step == null ? "" : step.optString("action", "");
+            if (!action.isEmpty() && !"expect".equals(action) && !"finish".equals(action)) {
+                actions++;
+            }
+        }
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(getDrawable(R.drawable.bg_card));
+        card.setPadding(dp(14), dp(12), dp(14), dp(6));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        TextView title = new TextView(this);
+        title.setText(skill.optString("title", Tr.t("技能")));
+        title.setTextSize(16f);
+        title.setTextColor(getColor(R.color.ink));
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setOnClickListener(v -> showSkillDetail(skill));
+        header.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        String badge = Tr.t("试用");
+        int badgeInk = R.color.warn;
+        if ("active".equals(status)) {
+            badge = Tr.t("已启用");
+            badgeInk = R.color.ok;
+        } else if ("disabled".equals(status)) {
+            badge = Tr.t("已停用");
+            badgeInk = R.color.ink_soft;
+        }
+        header.addView(pill(badge, badgeInk, R.color.accent_soft));
+        card.addView(header);
+
+        JSONArray apps = skill.optJSONArray("apps");
+        if (apps != null && apps.length() > 0) {
+            TextView appLine = new TextView(this);
+            appLine.setTextSize(11.5f);
+            appLine.setTextColor(getColor(R.color.ink_soft));
+            StringBuilder appNames = new StringBuilder();
+            for (int i = 0; i < apps.length(); i++) {
+                if (i > 0) {
+                    appNames.append(" · ");
+                }
+                appNames.append(appLabel(apps.optString(i, "")));
+            }
+            appLine.setText(appNames.toString());
+            card.addView(appLine);
+        }
+
+        TextView facts = new TextView(this);
+        facts.setTextSize(13f);
+        facts.setTextColor(getColor(R.color.ink));
+        facts.setPadding(0, dp(8), 0, 0);
+        String summary = inputs.length() > 0
+                ? String.format(Tr.t("动作 %d 步，输入 %d 个"), actions, inputs.length())
+                : String.format(Tr.t("动作 %d 步"), actions);
+        facts.setText(summary);
+        card.addView(facts);
+
+        String inputLabels = "";
+        for (int i = 0; i < inputs.length(); i++) {
+            JSONObject input = inputs.optJSONObject(i);
+            if (input == null) {
+                continue;
+            }
+            if (!inputLabels.isEmpty()) {
+                inputLabels += "、";
+            }
+            inputLabels += input.optString("label", input.optString("name", ""));
+        }
+        if (!inputLabels.isEmpty()) {
+            TextView inputsLine = new TextView(this);
+            inputsLine.setText(Tr.t("输入：") + inputLabels);
+            inputsLine.setTextSize(12f);
+            inputsLine.setTextColor(getColor(R.color.ink_soft));
+            inputsLine.setPadding(0, dp(3), 0, 0);
+            card.addView(inputsLine);
+        }
+
+        TextView trialLine = new TextView(this);
+        trialLine.setTextSize(12f);
+        trialLine.setTextColor(getColor(R.color.ink_soft));
+        trialLine.setPadding(0, dp(3), 0, 0);
+        String countLabel = "active".equals(status)
+                ? Tr.t("运行：成功 %d 次，失败 %d 次")
+                : Tr.t("试用：成功 %d 次，失败 %d 次");
+        trialLine.setText(String.format(countLabel,
+                trial.optInt("success", 0), trial.optInt("failure", 0))
+                + "\n" + String.format(Tr.t("连续成功 %d 次，连续失败 %d 次"),
+                trial.optInt("consecutive_success", 0),
+                trial.optInt("consecutive_failure", 0)));
+        card.addView(trialLine);
+
+        LinearLayout actionsRow = new LinearLayout(this);
+        actionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionsRow.setGravity(android.view.Gravity.END);
+
+        if (!"disabled".equals(status)) {
+            TextView run = action(Tr.t("运行"), R.color.accent);
+            run.setOnClickListener(v -> askRunSkill(skill));
+            actionsRow.addView(run);
+        }
+        if ("active".equals(status)) {
+            TextView off = action(Tr.t("停用"), R.color.ink_soft);
+            off.setOnClickListener(v -> setSkillStatus(skill, "disabled"));
+            actionsRow.addView(off);
+        } else {
+            TextView on = action(Tr.t("启用"), R.color.accent);
+            on.setOnClickListener(v -> setSkillStatus(skill, "active"));
+            actionsRow.addView(on);
+        }
+        TextView detail = action(Tr.t("步骤"), R.color.ink_soft);
+        detail.setOnClickListener(v -> showSkillDetail(skill));
+        actionsRow.addView(detail);
+        TextView remove = action(Tr.t("删除"), R.color.err);
+        remove.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle(Tr.t("删除技能？"))
+                .setMessage(Tr.t("只删除「") + skill.optString("title", Tr.t("技能"))
+                        + Tr.t("」这个技能，已经记住的其他内容不受影响。"))
+                .setPositiveButton(Tr.t("删除"), (d, w) -> deleteSkill(skill))
+                .setNegativeButton(Tr.t("取消"), null)
+                .show());
+        actionsRow.addView(remove);
+        card.addView(actionsRow);
+
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(10);
+        card.setLayoutParams(params);
+        return card;
+    }
+
+    private void showSkillDetail(JSONObject skill) {
+        new AlertDialog.Builder(this)
+                .setTitle(skill.optString("title", Tr.t("技能")))
+                .setMessage(skillStepsText(skill))
+                .setPositiveButton(Tr.t("关闭"), null)
+                .show();
+    }
+
+    private String skillStepsText(JSONObject skill) {
+        StringBuilder out = new StringBuilder();
+        JSONArray apps = skill.optJSONArray("apps");
+        if (apps != null && apps.length() > 0) {
+            StringBuilder appText = new StringBuilder();
+            for (int i = 0; i < apps.length(); i++) {
+                if (i > 0) {
+                    appText.append(" · ");
+                }
+                appText.append(appLabel(apps.optString(i, "")));
+            }
+            out.append(Tr.t("目标 App：")).append(appText).append("\n\n");
+        }
+        JSONArray stepList = skill.optJSONArray("steps");
+        boolean hasScreenCheck = false;
+        if (stepList != null) {
+            for (int i = 0; i < stepList.length(); i++) {
+                JSONObject step = stepList.optJSONObject(i);
+                if (step != null && "expect".equals(step.optString("action", ""))
+                        && !step.optString("screen", "").isEmpty()) {
+                    hasScreenCheck = true;
+                    break;
+                }
+            }
+        }
+        if (!hasScreenCheck) {
+            out.append(Tr.t("注意：这个技能只核对 App，没有页面级检查。")).append("\n\n");
+        }
+        JSONArray inputs = skill.optJSONArray("inputs");
+        if (inputs != null && inputs.length() > 0) {
+            out.append(Tr.t("运行时需要填写：")).append("\n");
+            for (int i = 0; i < inputs.length(); i++) {
+                JSONObject input = inputs.optJSONObject(i);
+                if (input != null) {
+                    out.append("  ").append(input.optString("label", input.optString("name", "")))
+                            .append(input.optBoolean("required", false) ? " *" : "")
+                            .append("\n");
+                }
+            }
+            out.append("\n");
+        }
+        JSONArray steps = skill.optJSONArray("steps");
+        if (steps != null) {
+            int number = 1;
+            for (int i = 0; i < steps.length(); i++) {
+                JSONObject step = steps.optJSONObject(i);
+                String line = step == null ? "" : describeSkillStep(step);
+                if (!line.isEmpty()) {
+                    out.append(number++).append(". ").append(line).append("\n");
+                }
+            }
+        }
+        JSONObject trial = skill.optJSONObject("trial");
+        if (trial != null) {
+            String countLabel = "active".equals(skill.optString("status", ""))
+                    ? Tr.t("运行：成功 %d 次，失败 %d 次")
+                    : Tr.t("试用：成功 %d 次，失败 %d 次");
+            out.append("\n").append(String.format(countLabel,
+                    trial.optInt("success", 0), trial.optInt("failure", 0)));
+            out.append("\n").append(String.format(
+                    Tr.t("连续成功 %d 次，连续失败 %d 次"),
+                    trial.optInt("consecutive_success", 0),
+                    trial.optInt("consecutive_failure", 0)));
+        }
+        return out.toString().trim();
+    }
+
+    private String skillTargetWarningText(JSONObject skill) {
+        StringBuilder out = new StringBuilder();
+        JSONArray apps = skill.optJSONArray("apps");
+        if (apps != null && apps.length() > 0) {
+            StringBuilder appText = new StringBuilder();
+            for (int i = 0; i < apps.length(); i++) {
+                if (i > 0) {
+                    appText.append(" · ");
+                }
+                appText.append(appLabel(apps.optString(i, "")));
+            }
+            out.append(Tr.t("目标 App：")).append(appText).append("\n\n");
+        }
+        JSONArray steps = skill.optJSONArray("steps");
+        boolean hasScreenCheck = false;
+        if (steps != null) {
+            for (int i = 0; i < steps.length(); i++) {
+                JSONObject step = steps.optJSONObject(i);
+                if (step != null && "expect".equals(step.optString("action", ""))
+                        && !step.optString("screen", "").isEmpty()) {
+                    hasScreenCheck = true;
+                    break;
+                }
+            }
+        }
+        if (!hasScreenCheck) {
+            out.append(Tr.t("注意：这个技能只核对 App，没有页面级检查。"));
+        }
+        return out.toString().trim();
+    }
+
+    private String describeSkillStep(JSONObject step) {
+        String action = step.optString("action", "");
+        if ("finish".equals(action)) {
+            return "";
+        }
+        if ("expect".equals(action)) {
+            String packageName = step.optString("package", "");
+            String screen = step.optString("screen", "");
+            if (screen.isEmpty()) {
+                return packageName.isEmpty() ? Tr.t("检查页面")
+                        : Tr.t("确认 App：") + appLabel(packageName);
+            }
+            return Tr.t("检查页面：")
+                    + (packageName.isEmpty() ? screen
+                    : appLabel(packageName) + " / " + screen);
+        }
+        if ("launch".equals(action)) {
+            return Tr.t("打开 App：") + appLabel(step.optString("package", ""));
+        }
+        if ("map_op".equals(action)) {
+            return Tr.t("按地图操作：") + step.optString("op", "");
+        }
+        if ("tap_text".equals(action)) {
+            return String.format(Tr.t("点按「%s」"), step.optString("text", ""));
+        }
+        if ("tap".equals(action)) {
+            return Tr.t("点按屏幕");
+        }
+        if ("long_press".equals(action)) {
+            return Tr.t("长按屏幕");
+        }
+        if ("swipe".equals(action)) {
+            return Tr.t("滑动屏幕");
+        }
+        if ("type".equals(action)) {
+            String field = step.optString("field", "");
+            String text = step.optString("text", "");
+            if (text.contains("{{")) {
+                return field.isEmpty()
+                        ? Tr.t("输入（运行时填写）")
+                        : String.format(Tr.t("在「%s」输入（运行时填写）"), field);
+            }
+            return field.isEmpty()
+                    ? String.format(Tr.t("输入「%s」"), text)
+                    : String.format(Tr.t("在「%s」输入「%s」"), field, text);
+        }
+        if ("scroll".equals(action)) {
+            String direction = step.optString("direction", "");
+            return direction.isEmpty() ? Tr.t("滚动页面")
+                    : Tr.t("滚动页面：") + direction;
+        }
+        if ("key".equals(action)) {
+            return Tr.t("按键：") + step.optString("key", "");
+        }
+        if ("back".equals(action)) {
+            return Tr.t("返回上一页");
+        }
+        if ("home".equals(action)) {
+            return Tr.t("回到桌面");
+        }
+        if ("wait".equals(action)) {
+            double seconds = step.optDouble("seconds", step.optDouble("duration", 1.0));
+            return String.format(Tr.t("等待 %s 秒"), String.valueOf(seconds));
+        }
+        return action;
+    }
+
+    private void requestSkillDraft(String taskId) {
+        if (taskId == null || taskId.isEmpty()) {
+            return;
+        }
+        if (savedCandidates.contains(taskId)) {
+            Toast.makeText(this, Tr.t("这个任务已经保存为技能。"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (discardedCandidates.contains(taskId)) {
+            Toast.makeText(this, Tr.t("这个任务的技能草稿已丢弃。"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!draftingCandidates.add(taskId)) {
+            Toast.makeText(this, Tr.t("正在生成技能草稿…"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, Tr.t("正在生成技能草稿…"), Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                loadAppLabels();
+                JSONObject body = new JSONObject().put("task_id", taskId);
+                JSONObject reply = apiPost("/skills/from-task", body, 20000);
+                String error = reply.optString("error", "");
+                if (!error.isEmpty()) {
+                    onUi(() -> alert(Tr.t("生成技能失败：")
+                            + localizeServerError(error)));
+                    return;
+                }
+                JSONObject skill = reply.optJSONObject("skill");
+                if (skill == null) {
+                    onUi(() -> alert(Tr.t("生成技能失败：没有返回技能")));
+                    return;
+                }
+                onUi(() -> showSkillDraft(skill));
+            } catch (Throwable t) {
+                onUi(() -> alert(Tr.t("生成技能失败：") + t));
+            } finally {
+                draftingCandidates.remove(taskId);
+            }
+        }).start();
+    }
+
+    private void discardCandidate(String taskId) {
+        if (taskId == null || taskId.isEmpty()) {
+            return;
+        }
+        if (savedCandidates.contains(taskId)) {
+            Toast.makeText(this, Tr.t("这个任务已经保存为技能。"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!discardedCandidates.add(taskId)) {
+            return;
+        }
+        new Thread(() -> {
+            try {
+                JSONObject body = new JSONObject().put("task_id", taskId);
+                JSONObject reply = apiPost("/skills/discard", body, 10000);
+                String error = reply.optString("error", "");
+                if (!error.isEmpty()) {
+                    discardedCandidates.remove(taskId);
+                    onUi(() -> Toast.makeText(this,
+                            Tr.t("丢弃技能草稿失败：") + localizeServerError(error),
+                            Toast.LENGTH_LONG).show());
+                    return;
+                }
+                onUi(() -> {
+                    forgetCandidate(taskId);
+                    Toast.makeText(this, Tr.t("已丢弃这次的技能草稿。"),
+                            Toast.LENGTH_SHORT).show();
+                });
+            } catch (Throwable t) {
+                discardedCandidates.remove(taskId);
+                onUi(() -> Toast.makeText(this,
+                        Tr.t("丢弃技能草稿失败：") + t,
+                        Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void noteSkillCandidate(String taskId) {
+        noteWithAction(Tr.t("这条任务可以保存为技能。"),
+                Tr.t("保存为技能"), () -> requestSkillDraft(taskId),
+                Tr.t("不保存"), () -> discardCandidate(taskId));
+    }
+
+    /** Remove a persisted candidate prompt once it was saved or discarded. */
+    private void forgetCandidate(String taskId) {
+        if (taskId == null || taskId.isEmpty()) {
+            return;
+        }
+        boolean removed = false;
+        for (int i = conversation.size() - 1; i >= 0; i--) {
+            JSONObject item = conversation.get(i);
+            if (item != null && "candidate".equals(item.optString("k"))
+                    && taskId.equals(item.optString("t"))) {
+                conversation.remove(i);
+                removed = true;
+                break;
+            }
+        }
+        if (removed) {
+            saveNow();
+        }
+    }
+
+    private void showSkillDraft(JSONObject skill) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(4));
+
+        box.addView(label(Tr.t("技能名称")));
+        EditText title = new EditText(this);
+        title.setText(skill.optString("title", Tr.t("技能")));
+        title.setSingleLine(true);
+        box.addView(title);
+
+        TextView note = new TextView(this);
+        note.setText(Tr.t("运行时会按下面顺序执行，任何一步或页面检查对不上会切回自动模式。") + "\n"
+                + Tr.t("它只重放动作，不保留本次查询结果。"));
+        note.setTextSize(12f);
+        note.setTextColor(getColor(R.color.ink_soft));
+        note.setPadding(0, dp(10), 0, dp(4));
+        box.addView(note);
+
+        TextView info = new TextView(this);
+        info.setText(skillTargetWarningText(skill));
+        info.setTextSize(13f);
+        info.setTextColor(getColor(R.color.ink));
+        info.setLineSpacing(5f, 1f);
+        if (info.length() > 0) {
+            box.addView(info);
+        }
+
+        final JSONArray inputs = skill.optJSONArray("inputs");
+        final List<EditText> inputLabelFields = new ArrayList<>();
+        final List<EditText> inputDefaultFields = new ArrayList<>();
+        final List<CheckBox> inputRequiredBoxes = new ArrayList<>();
+        if (inputs != null && inputs.length() > 0) {
+            box.addView(label(Tr.t("运行输入项（可编辑）")));
+            for (int i = 0; i < inputs.length(); i++) {
+                JSONObject input = inputs.optJSONObject(i);
+                if (input == null) {
+                    input = new JSONObject();
+                }
+                EditText labelField = new EditText(this);
+                labelField.setHint(Tr.t("输入项名称"));
+                labelField.setText(input.optString("label", input.optString("name", "")));
+                labelField.setSingleLine(true);
+                box.addView(labelField);
+                EditText defaultField = new EditText(this);
+                defaultField.setHint(Tr.t("默认值（选填）"));
+                defaultField.setText(input.optString("default", ""));
+                defaultField.setSingleLine(true);
+                box.addView(defaultField);
+                CheckBox required = new CheckBox(this);
+                required.setText(Tr.t("必填"));
+                required.setChecked(input.optBoolean("required", false));
+                box.addView(required);
+                inputLabelFields.add(labelField);
+                inputDefaultFields.add(defaultField);
+                inputRequiredBoxes.add(required);
+            }
+        }
+
+        final JSONArray steps = skill.optJSONArray("steps");
+        final List<CheckBox> stepDeleteBoxes = new ArrayList<>();
+        final List<Integer> stepDeleteIndexes = new ArrayList<>();
+        if (steps != null && steps.length() > 0) {
+            box.addView(label(Tr.t("步骤（勾选后可删除动作）")));
+            int number = 1;
+            for (int i = 0; i < steps.length(); i++) {
+                JSONObject step = steps.optJSONObject(i);
+                if (step == null) {
+                    continue;
+                }
+                String line = describeSkillStep(step);
+                if (line.isEmpty()) {
+                    continue;
+                }
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                String action = step.optString("action", "");
+                if (!"expect".equals(action) && !"finish".equals(action)) {
+                    CheckBox remove = new CheckBox(this);
+                    remove.setText(Tr.t("删除"));
+                    row.addView(remove);
+                    stepDeleteBoxes.add(remove);
+                    stepDeleteIndexes.add(i);
+                }
+                TextView lineView = new TextView(this);
+                lineView.setText(number + ". " + line);
+                lineView.setTextSize(13f);
+                lineView.setTextColor(getColor(R.color.ink));
+                lineView.setLineSpacing(5f, 1f);
+                row.addView(lineView, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                box.addView(row);
+                number++;
+            }
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(Tr.t("保存为技能"))
+                .setView(scroll)
+                .setPositiveButton(Tr.t("保存"), null)
+                .setNegativeButton(Tr.t("取消"), null)
+                .create();
+        skillDraftDialog = dialog;
+        dialog.show();
+        Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        save.setOnClickListener(v -> {
+            save.setEnabled(false);
+            for (int i = 0; i < inputLabelFields.size(); i++) {
+                EditText field = inputLabelFields.get(i);
+                if (field.getText().toString().trim().isEmpty()) {
+                    field.setError(Tr.t("不能为空"));
+                    field.requestFocus();
+                    save.setEnabled(true);
+                    Toast.makeText(this, Tr.t("输入项名称不能为空"),
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+            }
+            try {
+                JSONObject edited = new JSONObject(skill.toString());
+                if (inputs != null && inputs.length() > 0) {
+                    JSONArray newInputs = new JSONArray();
+                    for (int i = 0; i < inputs.length(); i++) {
+                        JSONObject source = inputs.optJSONObject(i);
+                        JSONObject input = source == null
+                                ? new JSONObject() : new JSONObject(source.toString());
+                        input.put("label", inputLabelFields.get(i).getText().toString().trim());
+                        String defaultValue = inputDefaultFields.get(i).getText().toString();
+                        if (defaultValue.isEmpty()) {
+                            input.remove("default");
+                        } else {
+                            input.put("default", defaultValue);
+                        }
+                        input.put("required", inputRequiredBoxes.get(i).isChecked());
+                        newInputs.put(input);
+                    }
+                    edited.put("inputs", newInputs);
+                }
+                if (steps != null) {
+                    JSONArray newSteps = new JSONArray();
+                    for (int i = 0; i < steps.length(); i++) {
+                        boolean remove = false;
+                        for (int j = 0; j < stepDeleteIndexes.size(); j++) {
+                            if (stepDeleteIndexes.get(j) == i
+                                    && stepDeleteBoxes.get(j).isChecked()) {
+                                remove = true;
+                                break;
+                            }
+                        }
+                        if (!remove) {
+                            JSONObject step = steps.optJSONObject(i);
+                            if (step != null) {
+                                newSteps.put(step);
+                            }
+                        }
+                    }
+                    edited.put("steps", newSteps);
+                }
+                saveSkillDraft(edited, title.getText().toString().trim(), dialog, save);
+            } catch (Throwable t) {
+                save.setEnabled(true);
+                Toast.makeText(this, Tr.t("保存技能失败：") + t,
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void saveSkillDraft(JSONObject skill, String title, AlertDialog dialog,
+                                Button saveButton) {
+        new Thread(() -> {
+            try {
+                JSONObject copy = new JSONObject(skill.toString());
+                if (!title.isEmpty()) {
+                    copy.put("title", title);
+                }
+                JSONObject body = new JSONObject().put("skill", copy);
+                JSONObject reply = apiPost("/skills/save", body, 15000);
+                String error = reply.optString("error", "");
+                if (!error.isEmpty()) {
+                    onUi(() -> {
+                        if (saveButton != null) {
+                            saveButton.setEnabled(true);
+                        }
+                        Toast.makeText(this, Tr.t("保存技能失败：")
+                                        + localizeServerError(error),
+                                Toast.LENGTH_LONG).show();
+                    });
+                    return;
+                }
+                JSONObject saved = reply.optJSONObject("skill");
+                JSONObject source = saved != null ? saved.optJSONObject("source") : null;
+                if (source == null) {
+                    source = skill.optJSONObject("source");
+                }
+                final String taskId = source == null ? "" : source.optString("task_id", "");
+                onUi(() -> {
+                    if (!taskId.isEmpty()) {
+                        savedCandidates.add(taskId);
+                        forgetCandidate(taskId);
+                    }
+                    boolean wasOpen = dialog == null || dialog.isShowing();
+                    if (dialog != null && dialog.isShowing()) {
+                        dialog.dismiss();
+                    }
+                    Toast.makeText(this, Tr.t("已保存为试用技能"), Toast.LENGTH_SHORT).show();
+                    if (wasOpen) {
+                        showSkills();
+                    }
+                });
+            } catch (Throwable t) {
+                onUi(() -> {
+                    if (saveButton != null) {
+                        saveButton.setEnabled(true);
+                    }
+                    Toast.makeText(this, Tr.t("保存技能失败：") + t,
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        }).start();
+    }
+
+    private void setSkillStatus(JSONObject skill, String status) {
+        new Thread(() -> {
+            try {
+                JSONObject body = new JSONObject()
+                        .put("id", skill.optString("id", ""))
+                        .put("status", status);
+                JSONObject reply = apiPost("/skills/status", body, 10000);
+                String error = reply.optString("error", "");
+                if (!error.isEmpty()) {
+                    onUi(() -> Toast.makeText(this,
+                            Tr.t("技能操作失败：") + localizeServerError(error),
+                            Toast.LENGTH_LONG).show());
+                    return;
+                }
+                onUi(() -> {
+                    if (skillsDialog != null && skillsDialog.isShowing()) {
+                        showSkills();
+                    }
+                });
+            } catch (Throwable t) {
+                onUi(() -> Toast.makeText(this,
+                        Tr.t("技能操作失败：") + t, Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void deleteSkill(JSONObject skill) {
+        new Thread(() -> {
+            try {
+                JSONObject body = new JSONObject().put("id", skill.optString("id", ""));
+                JSONObject reply = apiPost("/skills/delete", body, 10000);
+                String error = reply.optString("error", "");
+                if (!error.isEmpty()) {
+                    onUi(() -> Toast.makeText(this,
+                            Tr.t("删除技能失败：") + localizeServerError(error),
+                            Toast.LENGTH_LONG).show());
+                    return;
+                }
+                onUi(() -> {
+                    if (skillsDialog != null && skillsDialog.isShowing()) {
+                        showSkills();
+                    }
+                });
+            } catch (Throwable t) {
+                onUi(() -> Toast.makeText(this,
+                        Tr.t("删除技能失败：") + t, Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private boolean skillNeedsMaps(JSONObject skill) {
+        JSONArray steps = skill.optJSONArray("steps");
+        if (steps == null) {
+            return false;
+        }
+        for (int i = 0; i < steps.length(); i++) {
+            JSONObject step = steps.optJSONObject(i);
+            if (step == null) {
+                continue;
+            }
+            String action = step.optString("action", "");
+            if ("map_op".equals(action)
+                    || ("expect".equals(action) && !step.optString("screen", "").isEmpty())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void askRunSkill(JSONObject skill) {
+        if (taskSubmitting) {
+            Toast.makeText(this, Tr.t("任务还在提交，请稍等。"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!currentTaskId.isEmpty() || taskBusy || !awaitingTaskId.isEmpty()) {
+            Toast.makeText(this, Tr.t("任务还在执行，等它结束再运行技能。"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if ("disabled".equals(skill.optString("status", ""))) {
+            Toast.makeText(this, Tr.t("这个技能已停用。"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (skillNeedsMaps(skill)) {
+            if (handsOffMode()) {
+                Toast.makeText(this, Tr.t("这个技能需要在虚拟屏上运行，请先关掉托管模式。"),
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (!mapsMode()) {
+                Toast.makeText(this, Tr.t("这个技能包含地图步骤，请先切回「自动」模式。"),
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+        JSONArray inputs = skill.optJSONArray("inputs");
+        if (inputs == null || inputs.length() == 0) {
+            runSkill(skill, new JSONObject());
+            return;
+        }
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(4));
+        final EditText[] fields = new EditText[inputs.length()];
+        final String[] names = new String[inputs.length()];
+        final String[] labels = new String[inputs.length()];
+        final boolean[] required = new boolean[inputs.length()];
+        for (int i = 0; i < inputs.length(); i++) {
+            JSONObject input = inputs.optJSONObject(i);
+            if (input == null) {
+                fields[i] = null;
+                names[i] = "";
+                continue;
+            }
+            names[i] = input.optString("name", "");
+            labels[i] = input.optString("label", names[i]);
+            required[i] = input.optBoolean("required", false);
+            box.addView(label(labels[i] + (required[i] ? " *" : "")));
+            EditText field = new EditText(this);
+            field.setSingleLine(true);
+            field.setText(input.optString("default", ""));
+            fields[i] = field;
+            box.addView(field);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(skill.optString("title", Tr.t("运行技能")))
+                .setView(scroll)
+                .setPositiveButton(Tr.t("运行"), null)
+                .setNegativeButton(Tr.t("取消"), null)
+                .create();
+        skillRunDialog = dialog;
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                JSONObject values = new JSONObject();
+                EditText firstBad = null;
+                String firstLabel = "";
+                for (int i = 0; i < fields.length; i++) {
+                    if (fields[i] == null) {
+                        continue;
+                    }
+                    String value = fields[i].getText().toString().trim();
+                    fields[i].setError(null);
+                    if (required[i] && value.isEmpty()) {
+                        fields[i].setError(Tr.t("请填写：") + labels[i]);
+                        if (firstBad == null) {
+                            firstBad = fields[i];
+                            firstLabel = labels[i];
+                        }
+                        continue;
+                    }
+                    values.put(names[i], value);
+                }
+                if (firstBad != null) {
+                    firstBad.requestFocus();
+                    Toast.makeText(this, Tr.t("请填写：") + firstLabel,
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                dialog.dismiss();
+                runSkill(skill, values);
+            } catch (Throwable t) {
+                ui(() -> alert(Tr.t("读取输入失败：") + t));
+            }
+        });
+    }
+
+    private void runSkill(JSONObject skill, JSONObject inputs) {
+        if (taskSubmitting) {
+            Toast.makeText(this, Tr.t("任务还在提交，请稍等。"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!currentTaskId.isEmpty() || taskBusy || !awaitingTaskId.isEmpty()) {
+            Toast.makeText(this, Tr.t("任务还在执行，等它结束再运行技能。"),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (skillsDialog != null && skillsDialog.isShowing()) {
+            skillsDialog.dismiss();
+        }
+        StringBuilder text = new StringBuilder(Tr.t("运行技能："))
+                .append(skill.optString("title", Tr.t("技能")));
+        JSONArray specs = skill.optJSONArray("inputs");
+        if (specs != null) {
+            for (int i = 0; i < specs.length(); i++) {
+                JSONObject spec = specs.optJSONObject(i);
+                if (spec == null) {
+                    continue;
+                }
+                String name = spec.optString("name", "");
+                String value = inputs == null ? "" : inputs.optString(name, "");
+                if (!value.isEmpty() && inputs != null && inputs.has(name)) {
+                    text.append("\n").append(spec.optString("label", name)).append("：")
+                            .append(value);
+                }
+            }
+        }
+        append(Tr.t("你"), text.toString());
+        startTask(text.toString(), skill.optString("id", ""), inputs);
     }
 
     private void showMapBuilder() {
@@ -2264,6 +3355,9 @@ public class MainActivity extends Activity {
                 {Tr.t("DeepSeek 官方"), "https://api.deepseek.com/anthropic", "deepseek-flash"},
                 {"DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"},
                 {"OpenRouter", "https://openrouter.ai/api/v1", "qwen/qwen3.8-flash"},
+                // A model that does not think: the agent has no reasoning switch
+                // for this provider, and a reply is capped at 800 tokens.
+                {"TrustedRouter", "https://api.trustedrouter.com/v1", "qwen/qwen3-vl-32b-instruct"},
                 {Tr.t("智谱"), "https://open.bigmodel.cn/api/paas/v4", "glm-4v-flash"},
                 {Tr.t("阿里百炼"), "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-vl-plus"},
                 {Tr.t("硅基流动"), "https://api.siliconflow.cn/v1", "Qwen/Qwen2.5-VL-72B-Instruct"},
@@ -2300,11 +3394,17 @@ public class MainActivity extends Activity {
                             base.setText(PROVIDERS[which][1]);
                             model.setText(PROVIDERS[which][2]);
                         }
+                        // The key in the field still belongs to the provider
+                        // before this one.
+                        if (PROVIDERS[which][0].equals("TrustedRouter")
+                                && !key.getText().toString().trim().startsWith("sk-tr-v1")) {
+                            key.setText("");
+                        }
                     })
                     .show();
         });
 
-        // A pasted key often names its provider already. Recognising the two
+        // A pasted key often names its provider already. Recognising the three
         // prefixes we are sure about saves a trip to the provider list without
         // guessing at the rest.
         key.addTextChangedListener(new android.text.TextWatcher() {
@@ -2314,6 +3414,8 @@ public class MainActivity extends Activity {
                 String picked = "";
                 if (value.startsWith("sk-or-v1")) {
                     picked = "OpenRouter";
+                } else if (value.startsWith("sk-tr-v1")) {
+                    picked = "TrustedRouter";
                 } else if (value.startsWith("sk-ant-")) {
                     picked = "Anthropic";
                 }
@@ -3367,6 +4469,14 @@ public class MainActivity extends Activity {
     }
 
     private void startTask(String text) {
+        startTask(text, "", null);
+    }
+
+    private void startTask(String text, String skillId, JSONObject skillInputs) {
+        if (taskSubmitting) {
+            return;
+        }
+        taskSubmitting = true;
         new Thread(() -> {
             Exception last = null;
             int failures = 0;
@@ -3392,7 +4502,13 @@ public class MainActivity extends Activity {
                     conn.setRequestProperty("Content-Type", "application/json");
                     JSONObject body = new JSONObject();
                     body.put("text", text);
-                    if (resumeWanted) {
+                    if (skillId != null && !skillId.isEmpty()) {
+                        body.put("skill_id", skillId);
+                        if (skillInputs != null) {
+                            body.put("inputs", skillInputs);
+                        }
+                    }
+                    if (resumeWanted && (skillId == null || skillId.isEmpty())) {
                         // 「继续」 after an interruption: the server reuses the
                         // saved instruction and hands the agent what it found.
                         // The flag is cleared only once the POST succeeds -- a
@@ -3410,9 +4526,20 @@ public class MainActivity extends Activity {
                     try (OutputStream out = conn.getOutputStream()) {
                         out.write(body.toString().getBytes(StandardCharsets.UTF_8));
                     }
-                    final String id = new JSONObject(read(conn)).getString("id");
+                    JSONObject reply = new JSONObject(read(conn));
+                    if (reply.has("error")) {
+                        final String error = reply.optString("error");
+                        ui(() -> {
+                            taskSubmitting = false;
+                            append("PhoneGo", Tr.t("任务没能提交：")
+                                    + localizeServerError(error));
+                        });
+                        return;
+                    }
+                    final String id = reply.getString("id");
                     resumeWanted = false;
                     ui(() -> {
+                        taskSubmitting = false;
                         currentTaskId = id;
                         shownSteps = 0;
                         lastFrame = "";
@@ -3432,6 +4559,7 @@ public class MainActivity extends Activity {
                     try {
                         Thread.sleep(1000);
                     } catch (InterruptedException ignored) {
+                        taskSubmitting = false;
                         return;
                     }
                 }
@@ -3439,10 +4567,13 @@ public class MainActivity extends Activity {
             final Exception e = last;
             final boolean tried = restarted;
             boolean noKey = !AgentConfig.hasKey(this);
-            ui(() -> append("PhoneGo", noKey
-                    ? Tr.t("任务没能提交：还没有配置模型密钥，点「设置」填入 API Key。\n") + e
-                    : Tr.t("本地 agent 没有起来：\n") + e
-                    + (tried ? Tr.t("\n（已经尝试自动重启一次；如果一直这样，请从最近任务里划掉 PhoneGo 再打开）") : "")));
+            ui(() -> {
+                taskSubmitting = false;
+                append("PhoneGo", noKey
+                        ? Tr.t("任务没能提交：还没有配置模型密钥，点「设置」填入 API Key。\n") + e
+                        : Tr.t("本地 agent 没有起来：\n") + e
+                        + (tried ? Tr.t("\n（已经尝试自动重启一次；如果一直这样，请从最近任务里划掉 PhoneGo 再打开）") : ""));
+            });
         }).start();
     }
 
@@ -3453,6 +4584,18 @@ public class MainActivity extends Activity {
         if (frameDialog != null) {
             frameDialog.dismiss();
             frameDialog = null;
+        }
+        if (skillsDialog != null) {
+            skillsDialog.dismiss();
+            skillsDialog = null;
+        }
+        if (skillDraftDialog != null) {
+            skillDraftDialog.dismiss();
+            skillDraftDialog = null;
+        }
+        if (skillRunDialog != null) {
+            skillRunDialog.dismiss();
+            skillRunDialog = null;
         }
         // Every repeating runnable on this handler (the mirror ticker, the
         // thinking dots, the capsule fold timer) captures `this`. Left running
@@ -3787,6 +4930,11 @@ public class MainActivity extends Activity {
                     final String spend = spentLine(state.optJSONObject("usage"), replays);
                     final int steerReceived = state.optInt("steer_received", 0);
                     final int steerApplied = state.optInt("steer_applied", 0);
+                    final boolean skillCandidate = state.optBoolean("skill_candidate", false);
+                    final String skillCandidateReason =
+                            state.optString("skill_candidate_reason", "");
+                    final String skillId = state.optString("skill_id", "");
+                    final String skillOutcome = state.optString("skill_outcome", "");
                     polling = false;
                     lastPollAt = System.currentTimeMillis();
                     boolean alreadyShown = id.equals(answeredTaskId);
@@ -3826,6 +4974,19 @@ public class MainActivity extends Activity {
                         }
                         if (steerReceived > steerApplied) {
                             note(Tr.t("有补充指令没赶上任务结束。"));
+                        }
+                        if (!skillId.isEmpty() && !skillOutcome.isEmpty() && !stopped) {
+                            note("ok".equals(skillOutcome)
+                                    ? Tr.t("技能执行完成。")
+                                    : Tr.t("技能这一步对不上，已切回自动模式并继续。"));
+                        }
+                        if (ok && skillCandidate && skillId.isEmpty()) {
+                            noteSkillCandidate(id);
+                            remember("candidate", id);
+                        } else if (ok && skillId.isEmpty() && !skillCandidate
+                                && !skillCandidateReason.isEmpty()) {
+                            note(Tr.t("这次任务没有保存为技能：")
+                                    + localizeServerError(skillCandidateReason));
                         }
                         setBusy(false);
                         // Flush the transcript now: the agent's hand-back can
@@ -4731,7 +5892,17 @@ public class MainActivity extends Activity {
             }
             return Tr.t("地图回放：进入「") + cleanLabel(name) + "」" + (how.contains("ok") ? Tr.t("（完成）") : "");
         }
-        if ("vlm".equals(kind) || "tap".equals(kind) || "act".equals(kind)) {
+        if ("vlm".equals(kind) || "tap".equals(kind) || "act".equals(kind)
+                || "skill".equals(kind)) {
+            if ("failed".equals(what)) {
+                return Tr.t("技能步骤对不上，已切回自动模式");
+            }
+            if ("map_op".equals(what)) {
+                return Tr.t("按地图操作");
+            }
+            if ("key".equals(what)) {
+                return how.isEmpty() ? Tr.t("按键") : Tr.t("按键：") + how;
+            }
             if ("launch".equals(what)) {
                 return Tr.t("打开 App");
             }
@@ -4758,7 +5929,7 @@ public class MainActivity extends Activity {
             }
             if ("tap_text".equals(what)) {
                 return how.isEmpty() || "ok".equals(how)
-                        ? Tr.t("点按文字") : Tr.t("点按「") + how + "」";
+                        ? Tr.t("点按文字") : String.format(Tr.t("点按「%s」"), how);
             }
             if ("shell".equals(what)) {
                 // the detail is the command itself now, and a person reading
@@ -5250,6 +6421,8 @@ public class MainActivity extends Activity {
                     note(text);
                 } else if ("steps".equals(kind)) {
                     appendLines(text);
+                } else if ("candidate".equals(kind)) {
+                    noteSkillCandidate(text);
                 } else {
                     append("PhoneGo", text);
                     any = true;

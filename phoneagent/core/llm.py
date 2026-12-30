@@ -17,6 +17,7 @@ import base64
 import json
 from dataclasses import dataclass
 from typing import Iterable, Optional, Protocol, runtime_checkable
+from urllib.parse import urlparse
 
 import requests
 
@@ -225,14 +226,21 @@ class OpenAICompatClient:
         except Exception as exc:  # noqa: BLE001 - accounting must not fail a task
             print(f"[usage] {type(exc).__name__}: {exc}")
 
-    def _post(self, payload: dict) -> dict:
-        url = f"{self.api_base}/chat/completions"
+    def _headers(self) -> dict:
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+        # TrustedRouter lists usage by app name; no other endpoint gets this.
+        if urlparse(self.api_base).hostname == "api.trustedrouter.com":
+            headers["X-Title"] = "PhoneGo"
+        return headers
+
+    def _post(self, payload: dict) -> dict:
+        url = f"{self.api_base}/chat/completions"
         try:
-            resp = requests.post(url, json=payload, headers=headers, timeout=self.timeout)
+            resp = requests.post(
+                url, json=payload, headers=self._headers(), timeout=self.timeout)
         except (requests.RequestException, OSError) as exc:
             raise LLMError(f"request to {url} failed: {exc}") from exc
         if resp.status_code != 200:
@@ -263,12 +271,9 @@ class OpenAICompatClient:
             "temperature": temperature,
             "max_tokens": self.max_tokens,
         })
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
         try:
-            resp = requests.post(url, json=payload, headers=headers, timeout=self.timeout)
+            resp = requests.post(
+                url, json=payload, headers=self._headers(), timeout=self.timeout)
         except (requests.RequestException, OSError) as exc:
             raise LLMError(f"request to {url} failed: {exc}") from exc
         if resp.status_code != 200:
@@ -491,4 +496,3 @@ class AnthropicClient:
                 return Choice(call=ToolCall(name=str(block.get("name", "")),
                                             arguments=dict(block.get("input") or {})))
         return Choice(text=self._text_of(data))
-
