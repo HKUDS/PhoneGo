@@ -21,6 +21,9 @@ from urllib.parse import urlparse
 
 import requests
 
+#: Endpoints that list usage by app name (the ``X-Title`` header).
+_APP_NAME_HOSTS = frozenset({"api.trustedrouter.com", "api.martllm.com"})
+
 
 @dataclass
 class ToolCall:
@@ -231,8 +234,9 @@ class OpenAICompatClient:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        # TrustedRouter lists usage by app name; no other endpoint gets this.
-        if urlparse(self.api_base).hostname == "api.trustedrouter.com":
+        # TrustedRouter and MartLLM take the app name from this header; no
+        # other endpoint gets it.
+        if urlparse(self.api_base).hostname in _APP_NAME_HOSTS:
             headers["X-Title"] = "PhoneGo"
         return headers
 
