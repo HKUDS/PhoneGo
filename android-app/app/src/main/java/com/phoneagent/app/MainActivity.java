@@ -3358,6 +3358,7 @@ public class MainActivity extends Activity {
                 // A model that does not think: the agent has no reasoning switch
                 // for this provider, and a reply is capped at 800 tokens.
                 {"TrustedRouter", "https://api.trustedrouter.com/v1", "qwen/qwen3-vl-32b-instruct"},
+                {"AI API (aiapi.network)", "https://api.aiapi.network/v1", "deepseek-v4.1-flash"},
                 {Tr.t("智谱"), "https://open.bigmodel.cn/api/paas/v4", "glm-4v-flash"},
                 {Tr.t("阿里百炼"), "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-vl-plus"},
                 {Tr.t("硅基流动"), "https://api.siliconflow.cn/v1", "Qwen/Qwen2.5-VL-72B-Instruct"},
@@ -3400,11 +3401,15 @@ public class MainActivity extends Activity {
                                 && !key.getText().toString().trim().startsWith("sk-tr-v1")) {
                             key.setText("");
                         }
+                        if (PROVIDERS[which][0].equals("AI API (aiapi.network)")
+                                && !key.getText().toString().trim().startsWith("aiapi_")) {
+                            key.setText("");
+                        }
                     })
                     .show();
         });
 
-        // A pasted key often names its provider already. Recognising the three
+        // A pasted key often names its provider already. Recognising the four
         // prefixes we are sure about saves a trip to the provider list without
         // guessing at the rest.
         key.addTextChangedListener(new android.text.TextWatcher() {
@@ -3416,6 +3421,8 @@ public class MainActivity extends Activity {
                     picked = "OpenRouter";
                 } else if (value.startsWith("sk-tr-v1")) {
                     picked = "TrustedRouter";
+                } else if (value.startsWith("aiapi_")) {
+                    picked = "AI API (aiapi.network)";
                 } else if (value.startsWith("sk-ant-")) {
                     picked = "Anthropic";
                 }
