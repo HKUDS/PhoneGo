@@ -82,7 +82,8 @@ class OpenAICompatClient:
         # screenshot plus tools ate all 800 tokens and the agent reported
         # "empty_reply: the model neither acted nor answered". The switch has a
         # different name on every provider, so it only goes out where it is
-        # known: OpenRouter takes ``reasoning``, DeepSeek takes ``thinking``.
+        # known: OpenRouter takes ``reasoning``, DeepSeek takes ``thinking``,
+        # AI API takes ``reasoning_effort``.
         # Anything else gets nothing, because an unknown field is a 400 there.
         self.reasoning_style = ""
         if disable_reasoning:
@@ -90,6 +91,8 @@ class OpenAICompatClient:
                 self.reasoning_style = "openrouter"
             elif "deepseek.com" in api_base:
                 self.reasoning_style = "deepseek"
+            elif "api.aiapi.network" in api_base:
+                self.reasoning_style = "aiapi-network"
         self.disable_reasoning = bool(self.reasoning_style)
         #: Where to append the token counts the provider reports.
         self.usage_path = usage_path
@@ -261,6 +264,8 @@ class OpenAICompatClient:
             payload["reasoning"] = {"enabled": False}
         elif self.reasoning_style == "deepseek":
             payload["thinking"] = {"type": "disabled"}
+        elif self.reasoning_style == "aiapi-network":
+            payload["reasoning_effort"] = "none"
         return payload
 
     def _chat(self, messages: list[dict], model: str, temperature: float) -> str:
