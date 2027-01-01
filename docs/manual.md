@@ -171,7 +171,7 @@ the rest folded away.
 | Element | Notes |
 |---|---|
 | **API Key** | yours; encrypted with a key in the Android Keystore, never leaves the phone. A key that starts with `sk-or-v1-` selects OpenRouter, `sk-tr-v1-` selects TrustedRouter, `sk-ant-` selects Anthropic |
-| **Provider** | opens a list of thirteen: DeepSeek (official), DeepSeek, OpenRouter, TrustedRouter, Zhipu, Alibaba Bailian, SiliconFlow, Moonshot Kimi, OpenAI, Gemini, Anthropic, local, custom. Picking one fills the base URL and the model id |
+| **Provider** | opens a list of fourteen: DeepSeek (official), DeepSeek, OpenRouter, TrustedRouter, Atlas Cloud, Zhipu, Alibaba Bailian, SiliconFlow, Moonshot Kimi, OpenAI, Gemini, Anthropic, local, custom. Picking one fills the base URL and the model id |
 | **Test connection** | one cheap call; reports `✅ Works:` or the error. Saving runs it for you |
 | **Advanced** (closed) | **model**, **api base** (which protocol is spoken: `…/v1` is OpenAI-style, `…/anthropic` is Anthropic-style), **vision model** (empty = the same model looks at screenshots), **max steps per task** (default 35) |
 | **Never ask me about money** | off by default. When on, steps that pay or order run without asking; it also skips the confirmation on shell commands that change the phone. Turning it on asks once |
