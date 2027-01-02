@@ -31,7 +31,8 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Callable, Optional
+from typing import Callable, Mapping, Optional
+from urllib.parse import urlparse
 
 from .core.agent import AgentConfig, PhoneAgent
 from .core.app_map import AppMap
@@ -2034,9 +2035,48 @@ def make_llm(
     return OpenAICompatClient(
         api_key=api_key, api_base=api_base, model=model,
         vision_model=vision_model or model,
-        # The reasoning switch is OpenRouter's; the client only sends it there.
+        # The reasoning switch is provider-specific; the client sends it only where known.
         disable_reasoning=True,
         usage_path=usage_path, usage_sink=usage_sink,
+    )
+
+
+BF16_API_BASE = "https://api.bf16.ai/v1"
+BF16_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-uncensored"
+
+
+def _resolve_cli_llm(
+    api_key: str,
+    api_base: str,
+    model: str,
+    environ: Optional[Mapping[str, str]] = None,
+) -> tuple[str, str, str]:
+    """Resolve CLI LLM settings without sending one provider's key to another."""
+    env = os.environ if environ is None else environ
+    host = (urlparse(api_base).hostname or "").lower() if api_base else ""
+    if host == "api.bf16.ai" or (
+        not api_base and api_key.strip().startswith("sk-bf16-v1")
+    ):
+        return (
+            api_key or env.get("BF16_API_KEY", ""),
+            api_base or BF16_API_BASE,
+            model or BF16_DEFAULT_MODEL,
+        )
+    if (
+        not api_base
+        and not api_key
+        and not env.get("OPENROUTER_API_KEY")
+        and env.get("BF16_API_KEY")
+    ):
+        return (
+            env["BF16_API_KEY"],
+            BF16_API_BASE,
+            model or BF16_DEFAULT_MODEL,
+        )
+    return (
+        api_key or env.get("OPENROUTER_API_KEY", ""),
+        api_base or "https://openrouter.ai/api/v1",
+        model or "qwen/qwen3.8-flash",
     )
 
 
@@ -2044,14 +2084,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", default=None)
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--api-key", default=os.environ.get("OPENROUTER_API_KEY", ""))
-    parser.add_argument("--api-base", default="https://openrouter.ai/api/v1")
-    parser.add_argument("--model", default="qwen/qwen3.8-flash")
+    parser.add_argument("--api-key", default="")
+    parser.add_argument("--api-base", default="")
+    parser.add_argument("--model", default="")
     parser.add_argument("--start-app", default="com.android.settings",
                         help="app to put on the fresh virtual display so it has a frame")
     args = parser.parse_args(argv)
+    args.api_key, args.api_base, args.model = _resolve_cli_llm(
+        args.api_key, args.api_base, args.model
+    )
     if not args.api_key:
-        parser.error("pass --api-key or set OPENROUTER_API_KEY")
+        parser.error("pass --api-key or set OPENROUTER_API_KEY or BF16_API_KEY")
 
     from .devices.virtual import VirtualDisplayDevice
 

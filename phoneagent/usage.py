@@ -120,6 +120,7 @@ def _day(timestamp: float) -> str:
 _PROVIDERS = (
     ("openrouter", "OpenRouter"),
     ("trustedrouter", "TrustedRouter"),
+    ("bf16.ai", "BF16.ai"),
     ("openai", "OpenAI"),
     ("deepseek", "DeepSeek"),
     ("dashscope", "阿里云百炼"),
