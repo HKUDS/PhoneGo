@@ -3358,6 +3358,7 @@ public class MainActivity extends Activity {
                 // A model that does not think: the agent has no reasoning switch
                 // for this provider, and a reply is capped at 800 tokens.
                 {"TrustedRouter", "https://api.trustedrouter.com/v1", "qwen/qwen3-vl-32b-instruct"},
+                {"BF16.ai", "https://api.bf16.ai/v1", "deepseek/deepseek-v4.1-flash-uncensored"},
                 {Tr.t("智谱"), "https://open.bigmodel.cn/api/paas/v4", "glm-4v-flash"},
                 {Tr.t("阿里百炼"), "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-vl-plus"},
                 {Tr.t("硅基流动"), "https://api.siliconflow.cn/v1", "Qwen/Qwen2.5-VL-72B-Instruct"},
@@ -3396,15 +3397,18 @@ public class MainActivity extends Activity {
                         }
                         // The key in the field still belongs to the provider
                         // before this one.
-                        if (PROVIDERS[which][0].equals("TrustedRouter")
-                                && !key.getText().toString().trim().startsWith("sk-tr-v1")) {
+                        String typed = key.getText().toString().trim();
+                        if ((PROVIDERS[which][0].equals("TrustedRouter")
+                                && !typed.startsWith("sk-tr-v1"))
+                                || (PROVIDERS[which][0].equals("BF16.ai")
+                                && !typed.startsWith("sk-bf16-v1"))) {
                             key.setText("");
                         }
                     })
                     .show();
         });
 
-        // A pasted key often names its provider already. Recognising the three
+        // A pasted key often names its provider already. Recognising the four
         // prefixes we are sure about saves a trip to the provider list without
         // guessing at the rest.
         key.addTextChangedListener(new android.text.TextWatcher() {
@@ -3416,6 +3420,8 @@ public class MainActivity extends Activity {
                     picked = "OpenRouter";
                 } else if (value.startsWith("sk-tr-v1")) {
                     picked = "TrustedRouter";
+                } else if (value.startsWith("sk-bf16-v1")) {
+                    picked = "BF16.ai";
                 } else if (value.startsWith("sk-ant-")) {
                     picked = "Anthropic";
                 }

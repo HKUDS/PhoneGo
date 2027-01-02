@@ -186,8 +186,8 @@ PhoneGo はシステムのダイアログからペアリングコードを読み
 
 **Settings → Model Settings** に移動します。
 
-1. **Provider** をタップして選びます：DeepSeek（公式）、DeepSeek、OpenRouter、TrustedRouter、Zhipu、Alibaba Bailian、SiliconFlow、Moonshot Kimi、OpenAI、Gemini、Anthropic、ローカルエンドポイント、その他の互換エンドポイント用の **Custom**。選ぶと base URL とモデルが自動で入ります。
-2. API キーを入力します — `sk-or-v1-…` のキーなら OpenRouter、`sk-tr-v1-…` のキーなら [TrustedRouter](https://trustedrouter.com/docs?utm_source=phonego) が自動で選ばれます。
+1. **Provider** をタップして選びます：DeepSeek（公式）、DeepSeek、OpenRouter、TrustedRouter、BF16.ai、Zhipu、Alibaba Bailian、SiliconFlow、Moonshot Kimi、OpenAI、Gemini、Anthropic、ローカルエンドポイント、その他の互換エンドポイント用の **Custom**。選ぶと base URL とモデルが自動で入ります。
+2. API キーを入力します — `sk-or-v1-…` のキーなら OpenRouter、`sk-tr-v1-…` のキーなら [TrustedRouter](https://trustedrouter.com/docs?utm_source=phonego)、`sk-bf16-v1-…` のキーなら [BF16.ai](https://bf16.ai/docs/api-keys) が自動で選ばれます。
 3. それ以外（モデル ID、base URL、ビジョンモデル、ステップ上限）は **Advanced** の下にあります。保存すると接続テストが実行され、結果が表示されます。
 
 PhoneGo にはモデルや API キーが同梱されていないため、使用するモデルのエンドポイントはご自身で管理できます。
